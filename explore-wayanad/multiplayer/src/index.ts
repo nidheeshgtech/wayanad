@@ -37,6 +37,8 @@
  *           private rooms: { t: "voice", ids: [id] } who's on voice, on every change; { t: "voiceFull" } (VOICE_CAP talkers);
  *           { t: "rtc", from, data } from another talker
  *
+ * GET/POST /board, POST /board/report: the online leaderboard and the college battle (src/board.ts).
+ *
  * Reports (any room): client → { t: "flag", id, why } reports another driver (why: name | voice | driving | other).
  * Each report is logged in the Lobby (kept 90 days, at most MAX_FLAGS; read with GET /flags?key=<ADMIN_KEY>, a
  * wrangler secret). Reports from FLAGS_TO_HUSH different drivers in a room "hush" the reported one at once: their name
@@ -45,8 +47,9 @@
  */
 import { cleanName } from "./names";
 export { Live } from "./live";
+export { Board } from "./board";
 
-export interface Env { ROOM: DurableObjectNamespace; LOBBY: DurableObjectNamespace; LIVE: DurableObjectNamespace; ADMIN_KEY?: string }
+export interface Env { ROOM: DurableObjectNamespace; LOBBY: DurableObjectNamespace; LIVE: DurableObjectNamespace; BOARD: DurableObjectNamespace; ADMIN_KEY?: string }
 
 const CAPACITY = 25, HARD_CAP = 30, PRIVATE_CAP = 8;
 const VOICE_CAP = 4;         // talkers in a private room's voice chat (each phone connects to each other one)
@@ -88,6 +91,20 @@ export default {
     const url = new URL(req.url);
     // Wayanad live: weather, the sky, who's driving, today's totals (src/live.ts)
     if (url.pathname === "/live") return env.LIVE.get(env.LIVE.idFromName("live")).fetch(req);
+    // the online leaderboard and the college battle (src/board.ts)
+    if (url.pathname === "/board" || url.pathname === "/board/report" || url.pathname === "/board/hide") {
+      const board = env.BOARD.get(env.BOARD.idFromName("board"));
+      if (url.pathname === "/board/hide" && (!env.ADMIN_KEY || url.searchParams.get("key") !== env.ADMIN_KEY)) return new Response("not found", { status: 404 });
+      if (url.pathname !== "/board/report" || req.method !== "POST") return board.fetch(req);
+      // a reported name: the board counts it (and may hide it), and it goes in the report log with the rooms' reports
+      const body = await req.text(), res = await board.fetch(new Request(req.url, { method: "POST", headers: req.headers, body }));
+      if (res.ok) {
+        const r = await res.clone().json<{ name?: string }>().catch(() => ({} as { name?: string }));
+        const by = String((JSON.parse(body || "{}") as { pid?: unknown }).pid ?? "").slice(0, 32);
+        await env.LOBBY.get(env.LOBBY.idFromName("lobby")).fetch("https://lobby/flag", { method: "POST", body: JSON.stringify({ at: Date.now(), room: "leaderboard", name: String(r.name ?? ""), by, why: "name" } satisfies Flag) }).catch(() => {});
+      }
+      return res;
+    }
     if (url.pathname === "/join" || url.pathname === "/create") {
       return env.LOBBY.get(env.LOBBY.idFromName("lobby")).fetch(req);
     }

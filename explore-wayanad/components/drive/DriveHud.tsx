@@ -55,6 +55,8 @@ import styles from "./Drive.module.scss";
 import { vista, vistaTime } from "@/lib/vista";
 import { shareView } from "@/lib/shareCard";
 import Cheer, { type CheerData } from "./Cheer";
+import { BoardButton } from "./Board";
+import { postClimb } from "@/lib/board";
 import SupportButton, { SupportNote, supportStyles } from "@/components/ui/SupportButton";
 import { AnimalHint, StickerButton, StickerPop } from "./Stickers";
 
@@ -128,7 +130,7 @@ function recordFinish(S: Summary, P: typeof net.party, racer: boolean) {
   finish(game.clock, !game.jumped); S.points = score.points;
   if (P && P.mode === "race" && P.phase === "race" && racer) partyFinish(game.clock, score.points);
   haptic("success");
-  if (!game.jumped) { mark("finished"); submitClimb(game.clock, score.points); finishBadges({ crashes: score.crashes, hairpins: score.big, sec: game.clock }); }
+  if (!game.jumped) { mark("finished"); submitClimb(game.clock, score.points); void postClimb(game.driver, game.clock, score.points); finishBadges({ crashes: score.crashes, hairpins: score.big, sec: game.clock }); }
 }
 
 export default function DriveHud() {
@@ -599,7 +601,7 @@ export default function DriveHud() {
         <StartScreen compact
           title={<>Drive to <br /><em>Wayanad.</em></>}
           startLabel={!net.enabled || playMode === "solo" ? "Start drive" : playMode === "open" ? "Drive with everyone" : inviteCode ? `Join room ${showCode(inviteCode)}` : "Play with friends"}
-          onStart={start} waitFor={firstProgress} presentedBy={PRESENTED_BY} footer={<div className={supportStyles.foot}><StickerButton /><SupportButton /><SafetyLinks /></div>}
+          onStart={start} waitFor={firstProgress} presentedBy={PRESENTED_BY} footer={<div className={supportStyles.foot}><StickerButton /><BoardButton /><SupportButton /><SafetyLinks /></div>}
           beforeStart={<>
             {net.enabled && (
               <div className={panelStyles.nameField} data-big>
@@ -696,6 +698,7 @@ export default function DriveHud() {
           {garage && <CarPicker value={choice} onChange={setChoice} />}
           <BadgeStrip />
           <StickerButton />
+          <BoardButton />
           <div className={styles.setting} role="group" aria-label="Horn">
             <span>Horn</span>
             <HornPicker />
@@ -735,6 +738,7 @@ export default function DriveHud() {
             <a className={styles.ghostButton} href={INSTAGRAM.url} target="_blank" rel="noopener noreferrer">Follow @{INSTAGRAM.handle}</a>
             <button type="button" className={styles.ghostButton} onClick={restart}>Climb again</button>
           </div>
+          <BoardButton />
           <SupportNote />
         </div>
       )}
@@ -755,6 +759,7 @@ export default function DriveHud() {
           </p>
           <BadgeStrip />
           <StickerButton />
+          <BoardButton />
           {STAY && (
             <div className={styles.stay}>
               <span>Where to stay tonight</span>

@@ -9,7 +9,7 @@ export const metadata: Metadata = {
   alternates: { canonical: `${SITE}/privacy` },
 };
 
-const UPDATED = "21 November 2026";
+const UPDATED = "1 December 2026";
 
 /** The privacy policy for the website and the Android app (Google Play needs a public link to it). Server-rendered,
  * no canvas. Written against what the code actually does: lib/net (rooms), lib/voice (peer-to-peer voice),
@@ -35,6 +35,7 @@ export default function Privacy() {
           <li>whether you have already seen a tip</li>
           <li>a random code, kept only until you close the tab, so you can rejoin the same room if the connection drops</li>
           <li>the names of drivers you have blocked</li>
+          <li>the college you picked for the leaderboard, if any, and a random code that keeps your leaderboard place yours</li>
         </ul>
         <p>These never leave your device on their own. Clearing the site&apos;s data in your browser, or uninstalling the app, removes them.</p>
 
@@ -48,6 +49,19 @@ export default function Privacy() {
           The room server keeps this only while the room is open. It saves nothing else about you (apart from reports, below); it only counts how many players each room has.
           To stop spam it looks at your internet (IP) address for up to a minute, in memory, and never writes it down.
           The room server runs on Cloudflare.
+        </p>
+
+        <h2>The leaderboard</h2>
+        <p>
+          When you finish the climb from Adivaram to the Lakkidi gate, the game sends the room server your display name, your time, your
+          score, the college you picked from our list (or none) and the random leaderboard code from your device. Everyone who opens the
+          leaderboard sees the name, college, time and score. There is no account: the random code only lets the board keep your best climb
+          as one entry. Weekly boards are deleted after eight weeks; the all-time board keeps your best climb. To have your entry removed,
+          email us your display name and roughly when you played.
+        </p>
+        <p>
+          Any name on the leaderboard can be reported from the ⋯ next to it. A report sends us that name and the reporter&apos;s random code,
+          and if three different players report a name it is hidden from the board at once.
         </p>
 
         <h2>Reporting and blocking</h2>

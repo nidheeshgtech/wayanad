@@ -9,6 +9,7 @@ bindings = [
   { name = "ROOM", class_name = "Room" },
   { name = "LOBBY", class_name = "Lobby" },
   { name = "LIVE", class_name = "Live" },
+  { name = "BOARD", class_name = "Board" },
 ]
 
 [[migrations]]
@@ -18,3 +19,7 @@ new_sqlite_classes = ["Room", "Lobby"] # SQLite-backed: the kind the Workers fre
 [[migrations]]
 tag = "v2"
 new_sqlite_classes = ["Live"] # Wayanad live (src/live.ts)
+
+[[migrations]]
+tag = "v3"
+new_sqlite_classes = ["Board"] # the online leaderboard (src/board.ts)

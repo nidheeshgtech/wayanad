@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { clock } from "@/lib/share";
 import styles from "./Drive.module.scss";
+import { BoardRank } from "./Board";
 
 /* The climb's finish at the Lakkidi gate, while the road stays open on to Kalpetta: two party poppers burst from the
  * screen's lower corners (confetti on a 2D canvas, a few seconds, nothing kept), a banner with the time and score, and
@@ -56,6 +57,7 @@ export default function Cheer({ data, onDone }: { data: CheerData; onDone: () =>
           <span><small>{data.isNew ? "New best!" : "Best"}</small>{data.isNew ? "🏆" : Number.isFinite(data.best) && data.best > 0 ? clock(data.best) : "—"}</span>
         </div>
         {data.race && <em>You reached the gate {data.race}</em>}
+        <BoardRank />
         <i>Road open → {data.next} · Kalpetta {data.km.toFixed(0)} km. Keep driving!</i>
       </div>
     </>
