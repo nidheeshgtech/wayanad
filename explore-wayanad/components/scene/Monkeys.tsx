@@ -28,7 +28,7 @@ type Ride = { m: Monkey; stage: "on" | "ride" | "off"; t: number; dur: number; f
 function rng(seed: number) { return () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; }; }
 
 export default function Monkeys({ curve }: { curve: CatmullRomCurve3 }) {
-  const source = use(loadVehicle("/models/wildlife/macaque.glb", { merged: true }));
+  const source = use(loadVehicle("/models/wildlife/macaque.glb", { merged: true, background: true }));
   const { group, monkeys } = useMemo(() => {
     const group = new Group(); group.name = "monkeys";
     const box = new Box3().setFromObject(source), size = box.getSize(new Vector3()), k = SIZE / size.y, c = box.getCenter(new Vector3());

@@ -90,7 +90,7 @@ function busAdMaterials() {
 const adPanel = new PlaneGeometry(AD.length, AD.height);
 const cache = new Map<string, Promise<Group | null>>();
 function load(name: string) {
-  if (!cache.has(name)) cache.set(name, loadVehicle(`/models/traffic/${name}.glb`, { merged: true }).catch(e => { console.warn(`Traffic asset unavailable: ${name}`, e); return null; }));
+  if (!cache.has(name)) cache.set(name, loadVehicle(`/models/traffic/${name}.glb`, { merged: true, background: true }).catch(e => { console.warn(`Traffic asset unavailable: ${name}`, e); return null; }));
   return cache.get(name)!;
 }
 /** The police patrol: the white Bolero (its own texture; the light bar and lettering are added per vehicle below). */

@@ -66,7 +66,7 @@ export default function StreetTraffic({ curve, small }: { curve: CatmullRomCurve
     streetTraffic.by[built.road] = { built: built.list, fleets: built.fleets };
     built.fleets.forEach((fleet, i) => fleet.forEach((v, j) => {
       const spec = VEHICLES[v.kind];
-      void loadVehicle(`/models/traffic/${spec.name}.glb`, { merged: true }).then((src) => {
+      void loadVehicle(`/models/traffic/${spec.name}.glb`, { merged: true, background: true }).then((src) => {
         if (gone || !src) return;
         const model = src.clone(true);
         if (spec.width < 0.12) riders(model, v);

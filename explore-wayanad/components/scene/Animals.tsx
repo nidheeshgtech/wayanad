@@ -1,12 +1,13 @@
 "use client";
 import { useEffect, useMemo, useRef } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
-import { CanvasTexture, CatmullRomCurve3, CylinderGeometry, DoubleSide, Group, Mesh, MeshStandardMaterial, PlaneGeometry, SRGBColorSpace, Sprite, SpriteMaterial, Texture, TextureLoader, Vector3 } from "three";
+import { CanvasTexture, CatmullRomCurve3, CylinderGeometry, DoubleSide, Group, LoadingManager, Mesh, MeshStandardMaterial, PlaneGeometry, SRGBColorSpace, Sprite, SpriteMaterial, Texture, TextureLoader, Vector3 } from "three";
 import { ANIMALS, type AnimalId } from "@/data/animals";
 import { SECTION, archT, bendTs, height, placesT, roadShapeAt } from "@/lib/terrain";
 import { game } from "@/lib/game";
 import { nightness } from "@/lib/theme";
 import { onHonk } from "@/lib/horn";
+import { whenReady } from "@/lib/loading";
 import { collected, setHint, spotted } from "@/lib/stickers";
 import { monkeySpots } from "./Monkeys";
 
@@ -30,11 +31,13 @@ export default function Animals({ curve, forest }: { curve: CatmullRomCurve3; fo
   const camera = useThree((s) => s.camera);
   const { group, spots, marker } = useMemo(() => {
     const group = new Group(); group.name = "animals";
-    const loader = new TextureLoader(), maps = new Map<AnimalId, { mat: MeshStandardMaterial; aspect: number }>();
+    // (the cut-outs load in the background, outside the loading manager the title screen's Start waits for; each card
+    // stays hidden until its picture is in; they wait for the road to be ready, like the roadside people)
+    const loader = new TextureLoader(new LoadingManager()), maps = new Map<AnimalId, { mat: MeshStandardMaterial; aspect: number }>();
     for (const a of ANIMALS) {
       if (a.id === "macaque") continue;
-      const mat = new MeshStandardMaterial({ alphaTest: 0.5, side: DoubleSide, roughness: 0.95 }), entry = { mat, aspect: 1 };
-      loader.load(a.img, (t: Texture) => { t.colorSpace = SRGBColorSpace; mat.map = t; mat.needsUpdate = true; entry.aspect = t.image.width / t.image.height; for (const s of spots) if (s.id === a.id) fit(s); });
+      const mat = new MeshStandardMaterial({ alphaTest: 0.5, side: DoubleSide, roughness: 0.95, visible: false }), entry = { mat, aspect: 1 };
+      void whenReady().then(() => loader.load(a.img, (t: Texture) => { t.colorSpace = SRGBColorSpace; mat.map = t; mat.visible = true; mat.needsUpdate = true; entry.aspect = t.image.width / t.image.height; for (const s of spots) if (s.id === a.id) fit(s); }));
       maps.set(a.id, entry);
     }
     const plane = new PlaneGeometry(1, 1).translate(0, 0.5, 0);

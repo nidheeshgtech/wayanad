@@ -54,7 +54,7 @@ type Slot = { root: Group; tag: Sprite; id: number; name: string; detailed: bool
   shown: { s: number; lat: number; psi: number; for: number } };
 
 export default function RemoteCars({ curve, small }: { curve: CatmullRomCurve3; small: boolean }) {
-  const lite = use(loadVehicle("/models/traffic/suv.glb", { merged: true }));
+  const lite = use(loadVehicle("/models/traffic/suv.glb", { merged: true, background: true }));
   const pool = useMemo(() => {
     const n = small ? SMALL : COUNT;
     const make = (detailed: boolean): Slot => {

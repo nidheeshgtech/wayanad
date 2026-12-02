@@ -75,6 +75,9 @@ import TyreSmoke from "@/components/drive/TyreSmoke";
 const FilmCar = lazy(() => import("@/components/drive/FilmCar"));
 import { net } from "@/lib/net";
 import { useBorrow, useChoice } from "@/lib/choice";
+import { carOf } from "@/data/cars";
+import { loadVehicle } from "@/lib/vehicleAssets";
+import { loadCast } from "@/lib/people";
 
 patchAtmosphere(); // before any material compiles
 
@@ -132,6 +135,9 @@ function World({ small, weak, mode }: { small: boolean; weak: boolean; mode: "st
   const own = useChoice(), borrowed = useBorrow();
   // what you're driving: your own, or one you've waved down (OnFoot), driven by your own driver
   const choice = borrowed ? { ...borrowed, driver: own.driver } : own;
+  // drive mode: your car and driver start downloading now, with the ground in, ahead of the scenery's models — they're
+  // what the title screen shows, and Start waits for them (PlayerCar picks up the same requests)
+  useMemo(() => { if (mode === "drive") { void loadVehicle(carOf(own.car).file).catch(() => {}); void loadCast(own.driver).catch(() => {}); } }, [mode]); // eslint-disable-line react-hooks/exhaustive-deps
   const curve = useMemo(() => buildRoadCurve(), []);
   useMemo(() => {
     const screens = setPace(turnProfile(curve), curve.getLength(), scrollState.arch, churamEndT());
@@ -244,7 +250,7 @@ function World({ small, weak, mode }: { small: boolean; weak: boolean; mode: "st
       <Director curve={curve} forest={forest?.curve ?? null} sunRef={sunRef} mistRef={mistRef} fliesRef={fliesRef} />
       <Quality start={small ? (weak ? WEAK_START : 3) : 0} lite={small} /> {/* (phones start a step lower and climb if smooth: a weak one never begins stuck) */}
       <PerfProbe />
-      <Warmup needs={mode === "drive" ? ["mountain-traffic", "player-car"] : ["mountain-traffic"]} />
+      <Warmup needs={mode === "drive" ? ["player-car"] : []} /> {/* (not the traffic: it loads in the background, lib/vehicleAssets) */}
       {process.env.NODE_ENV !== "production" && <WeatherDebug />}
     </>
   );

@@ -1,7 +1,9 @@
-import { BufferAttribute, BufferGeometry, Color, Group, Matrix4, Mesh, MeshStandardMaterial, Object3D, PlaneGeometry, Raycaster, SRGBColorSpace, TextureLoader, Vector3, type Material, type Texture } from "three";
+import { BufferAttribute, BufferGeometry, Color, Group, LoadingManager, Matrix4, Mesh, MeshStandardMaterial, Object3D, PlaneGeometry, Raycaster, SRGBColorSpace, TextureLoader, Vector3, type Material, type Texture } from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
+import { warmModel } from "@/lib/warm";
+import { whenReady } from "@/lib/loading";
 
 /** One loader for vehicle GLBs (traffic, the player's car and the /vehicles page): meshopt-compressed models decode, and
  * textures get anisotropic filtering, because roofs and bonnets are seen at a glancing angle and real models pack them
@@ -9,11 +11,16 @@ import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
  * `merged`: the same model with its parts merged by material — one draw call per material instead of per part (the
  * lorry's 18 parts become 8 draws). Traffic and the gallery use it; the player's car keeps its parts (wheels turn). */
 const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+/** `background` loads: outside three's default loading manager, so the title screen's Start doesn't wait for them
+ * (components/scene/Warmup counts only that manager), and only once it's ready, so the first download is just what the
+ * title screen and the first seconds of the drive need. The traffic, the monkeys and other drivers' cars come this way:
+ * they show up on the road when they've arrived, compiled in the background first (lib/warm). */
+const quietLoader = new GLTFLoader(new LoadingManager()).setMeshoptDecoder(MeshoptDecoder);
 const cache = new Map<string, Promise<Group>>();
 
-export function loadVehicle(url: string, { merged = false } = {}) {
+export function loadVehicle(url: string, { merged = false, background = false } = {}) {
   const key = merged ? `${url}#merged` : url;
-  if (!cache.has(key)) cache.set(key, merged ? loadVehicle(url).then(mergeByMaterial) : loader.loadAsync(url).then(({ scene }) => {
+  if (!cache.has(key)) cache.set(key, merged ? loadVehicle(url, { background }).then(mergeByMaterial).then((g) => { if (background) warmModel(g); return g; }) : (background ? whenReady().then(() => quietLoader.loadAsync(url)) : loader.loadAsync(url)).then(({ scene }) => {
     scene.traverse((o) => {
       if (!(o instanceof Mesh)) return;
       for (const m of [o.material].flat() as MeshStandardMaterial[]) for (const t of [m.map, m.normalMap, m.roughnessMap, m.metalnessMap]) if (t) t.anisotropy = 8;

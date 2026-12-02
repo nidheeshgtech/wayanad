@@ -433,7 +433,7 @@ export default function TownLife({ curve, small }: { curve: CatmullRomCurve3; sm
     for (const p of built.parked) {
       const spec = VEHICLES.find((v) => v.name === p.kind);
       if (!spec) continue;
-      void loadVehicle(`/models/traffic/${p.kind}.glb`, { merged: true }).then((src) => {
+      void loadVehicle(`/models/traffic/${p.kind}.glb`, { merged: true, background: true }).then((src) => {
         if (gone || !src) return;
         const model = src.clone(true), wrap = new Group();
         model.updateMatrixWorld(true);
