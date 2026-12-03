@@ -39,6 +39,15 @@
  *
  * GET/POST /board, POST /board/report: the online leaderboard and the college battle (src/board.ts).
  *
+ * Watch me drive: a player's hello carries `w`, a random watch token their browser made; their link is
+ * /?watch=<room>.<w>. A watcher opens /room/<id>?watch=1 and sends { t: "watch", w }; they aren't a player (no car, not
+ * in the roster, not counted against the room's cap; up to WATCH_CAP of them). Ten times a second they get the driver's
+ * state and the cars near them ({ t: "st" }), the roster, and once a second { t: "watching", id, name, car, leg } (id 0:
+ * that driver isn't in this room now).
+ *
+ * Wayanad live's own notices (src/live.ts), ours only, with the admin key: POST /live/alert, /live/spot, /live/fireworks.
+ * POST /bmc: Buy Me a Coffee's webhook (signed with the BMC_SECRET secret): a supporter sets off fireworks for everyone.
+ *
  * Reports (any room): client → { t: "flag", id, why } reports another driver (why: name | voice | driving | other).
  * Each report is logged in the Lobby (kept 90 days, at most MAX_FLAGS; read with GET /flags?key=<ADMIN_KEY>, a
  * wrangler secret). Reports from FLAGS_TO_HUSH different drivers in a room "hush" the reported one at once: their name
@@ -49,9 +58,20 @@ import { cleanName } from "./names";
 export { Live } from "./live";
 export { Board } from "./board";
 
-export interface Env { ROOM: DurableObjectNamespace; LOBBY: DurableObjectNamespace; LIVE: DurableObjectNamespace; BOARD: DurableObjectNamespace; ADMIN_KEY?: string }
+export interface Env { ROOM: DurableObjectNamespace; LOBBY: DurableObjectNamespace; LIVE: DurableObjectNamespace; BOARD: DurableObjectNamespace; ADMIN_KEY?: string; BMC_SECRET?: string }
+
+/** Buy Me a Coffee signs each webhook: hex HMAC-SHA256 of the body with the webhook's secret, in x-signature-sha256. */
+async function bmcSigned(req: Request, body: string, secret: string) {
+  const sig = (req.headers.get("x-signature-sha256") ?? "").toLowerCase();
+  if (!/^[0-9a-f]{64}$/.test(sig)) return false;
+  const k = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const mac = [...new Uint8Array(await crypto.subtle.sign("HMAC", k, new TextEncoder().encode(body)))].map((b) => b.toString(16).padStart(2, "0")).join("");
+  let diff = 0; for (let i = 0; i < 64; i++) diff |= mac.charCodeAt(i) ^ sig.charCodeAt(i);
+  return diff === 0;
+}
 
 const CAPACITY = 25, HARD_CAP = 30, PRIVATE_CAP = 8;
+const WATCH_CAP = 40;        // watchers in one room (Watch me drive)
 const VOICE_CAP = 4;         // talkers in a private room's voice chat (each phone connects to each other one)
 const COUNTDOWN = 3000;      // ms: 3, 2, 1, GO
 const CLOSE_AFTER = 90_000;  // ms after the first finisher that a race's results close
@@ -91,6 +111,19 @@ export default {
     const url = new URL(req.url);
     // Wayanad live: weather, the sky, who's driving, today's totals (src/live.ts)
     if (url.pathname === "/live") return env.LIVE.get(env.LIVE.idFromName("live")).fetch(req);
+    if (url.pathname === "/live/alert" || url.pathname === "/live/spot" || url.pathname === "/live/fireworks") {
+      if (!env.ADMIN_KEY || url.searchParams.get("key") !== env.ADMIN_KEY) return new Response("not found", { status: 404 });
+      return env.LIVE.get(env.LIVE.idFromName("live")).fetch(req);
+    }
+    if (url.pathname === "/bmc" && req.method === "POST") {
+      // a new supporter on Buy Me a Coffee: fireworks over Wayanad for everyone playing (nothing about them is kept)
+      const body = await req.text();
+      if (!env.BMC_SECRET || !(await bmcSigned(req, body, env.BMC_SECRET))) return new Response("not found", { status: 404 });
+      const type = String((JSON.parse(body || "{}") as { type?: unknown }).type ?? "");
+      if (/donation|support|membership|purchase|coffee/i.test(type) && !/refund|cancel|delete/i.test(type))
+        await env.LIVE.get(env.LIVE.idFromName("live")).fetch("https://live/live/fireworks?support=1", { method: "POST" });
+      return new Response("ok");
+    }
     // the online leaderboard and the college battle (src/board.ts)
     if (url.pathname === "/board" || url.pathname === "/board/report" || url.pathname === "/board/hide") {
       const board = env.BOARD.get(env.BOARD.idFromName("board"));
@@ -208,7 +241,7 @@ export class Lobby {
 }
 
 type Car = { m: string; c: string; d: string };
-type Player = { id: number; key: string; name: string; car: Car; ws: WebSocket; s: number; lat: number; psi: number; v: number; br: number; leg: number; at: number; seen: boolean; ts: number; voice?: boolean };
+type Player = { id: number; key: string; name: string; car: Car; ws: WebSocket; s: number; lat: number; psi: number; v: number; br: number; leg: number; at: number; seen: boolean; ts: number; voice?: boolean; w?: string };
 type Phase = "lobby" | "countdown" | "race" | "results" | "free";
 /** A driver in this round's race, by key: their time and points once at the gate (`order`: when they got there). */
 type Racer = { name: string; time?: number; points?: number; order?: number };
@@ -216,6 +249,8 @@ type Racer = { name: string; time?: number; points?: number; order?: number };
 /** One shared road: relays where everyone is to the players near them. */
 export class Room {
   private players = new Map<WebSocket, Player>();
+  /** Watch me drive: watchers' sockets → the watch token of the driver they follow */
+  private watchers = new Map<WebSocket, string>();
   private nextId = 1;
   private timer: ReturnType<typeof setInterval> | null = null;
   private ticks = 0;
@@ -241,10 +276,11 @@ export class Room {
   async fetch(req: Request): Promise<Response> {
     this.room = new URL(req.url).pathname.split("/").pop() ?? "";
     this.priv = this.room.startsWith("p-");
-    if (this.players.size >= (this.priv ? PRIVATE_CAP : HARD_CAP)) return new Response("room full", { status: 503 });
+    const watching = new URL(req.url).searchParams.has("watch");
+    if (watching ? this.watchers.size >= WATCH_CAP : this.players.size >= (this.priv ? PRIVATE_CAP : HARD_CAP)) return new Response("room full", { status: 503 });
     const pair = new WebSocketPair(), [client, server] = [pair[0], pair[1]];
     server.accept();
-    this.connect(server);
+    if (watching) this.watch(server); else this.connect(server);
     return new Response(null, { status: 101, webSocket: client });
   }
 
@@ -255,7 +291,8 @@ export class Room {
       try { msg = JSON.parse(typeof ev.data === "string" ? ev.data : ""); } catch { return; }
       if (msg.t === "hello" && !me) {
         const key = typeof msg.key === "string" && /^[a-z0-9]{8,40}$/i.test(msg.key) ? msg.key : Math.random().toString(36).slice(2);
-        me = { id: this.nextId++, key, name: this.unique(this.hushed.has(key) ? "Driver" : cleanName(String(msg.name ?? ""))), car: carOf(msg.car), ws, s: 3, lat: 0.2, psi: 0, v: 0, br: 0, leg: 0, at: Date.now(), seen: false, ts: 0 };
+        me = { id: this.nextId++, key, name: this.unique(this.hushed.has(key) ? "Driver" : cleanName(String(msg.name ?? ""))), car: carOf(msg.car), ws, s: 3, lat: 0.2, psi: 0, v: 0, br: 0, leg: 0, at: Date.now(), seen: false, ts: 0,
+          w: typeof msg.w === "string" && /^[a-z0-9]{6,16}$/.test(msg.w) ? msg.w : undefined };
         this.players.set(ws, me);
         ws.send(JSON.stringify({ t: "welcome", id: me.id, name: me.name, room: this.room, priv: this.priv }));
         if (this.priv) {
@@ -289,10 +326,33 @@ export class Room {
         this.settle();
       }
       this.roster(); this.report(); this.state_();
-      if (!this.players.size && this.timer) { clearInterval(this.timer); this.timer = null; }
+      if (!this.players.size && !this.watchers.size && this.timer) { clearInterval(this.timer); this.timer = null; }
     };
     ws.addEventListener("close", leave);
     ws.addEventListener("error", leave);
+  }
+
+  /** A watcher (Watch me drive): follows one driver by their watch token; sends nothing else. */
+  private watch(ws: WebSocket) {
+    ws.addEventListener("message", (ev) => {
+      let msg: Record<string, unknown>;
+      try { msg = JSON.parse(typeof ev.data === "string" ? ev.data : ""); } catch { return; }
+      if (msg.t !== "watch" || typeof msg.w !== "string" || !/^[a-z0-9]{6,16}$/.test(msg.w)) return;
+      this.watchers.set(ws, msg.w);
+      try { ws.send(JSON.stringify({ t: "roster", players: [...this.players.values()].map((p) => ({ id: p.id, name: p.name, car: p.car })) })); } catch { /* closing */ }
+      this.watchInfo(ws, msg.w);
+      this.timer ??= setInterval(() => this.tick(), TICK);
+    });
+    const leave = () => {
+      this.watchers.delete(ws);
+      if (!this.players.size && !this.watchers.size && this.timer) { clearInterval(this.timer); this.timer = null; }
+    };
+    ws.addEventListener("close", leave);
+    ws.addEventListener("error", leave);
+  }
+  private watchInfo(ws: WebSocket, w: string) {
+    const p = [...this.players.values()].find((o) => o.w === w);
+    try { ws.send(JSON.stringify(p ? { t: "watching", id: p.id, name: p.name, car: p.car, leg: p.leg } : { t: "watching", id: 0 })); } catch { /* closing */ }
   }
 
   /** An update, if it's possible: no faster than the car can go (with room for jitter), or a reset back down the road. */
@@ -316,6 +376,15 @@ export class Room {
       if (!near.length && !me.seen) continue;
       const p = near.map((o) => [o.id, +o.s.toFixed(3), +o.lat.toFixed(3), +o.psi.toFixed(3), +o.v.toFixed(2), o.br, o.ts]);
       try { me.ws.send(JSON.stringify({ t: "st", now, p })); } catch { /* closing */ }
+    }
+    // watchers: the driver they follow and the cars near them, ten times a second; who and where, once a second
+    for (const [ws, w] of this.watchers) {
+      const d = all.find((o) => o.w === w);
+      if (everyone) this.watchInfo(ws, w);
+      if (!d) continue;
+      const p = all.filter((o) => o.leg === d.leg && (o === d || Math.abs(o.s - d.s) < NEAR))
+        .map((o) => [o.id, +o.s.toFixed(3), +o.lat.toFixed(3), +o.psi.toFixed(3), +o.v.toFixed(2), o.br, o.ts]);
+      try { ws.send(JSON.stringify({ t: "st", now, p })); } catch { /* closing */ }
     }
   }
 
@@ -415,6 +484,7 @@ export class Room {
   private roster() {
     const msg = JSON.stringify({ t: "roster", players: [...this.players.values()].map((p) => ({ id: p.id, name: p.name, car: p.car })) });
     for (const p of this.players.values()) { try { p.ws.send(msg); } catch { /* closing */ } }
+    for (const ws of this.watchers.keys()) { try { ws.send(msg); } catch { /* closing */ } }
   }
 
   private unique(name: string) {
