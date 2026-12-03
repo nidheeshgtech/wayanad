@@ -4,7 +4,7 @@ import { canLeave, game, resetCar, toggleFoot, togglePause, VIEWS, type View } f
 import { primeImpact } from "@/lib/impact";
 import { FOREST_ROUTE, FOREST_STARTS, forestAsk, forestStart } from "@/lib/drive";
 import { forestNote } from "@/lib/forestPosts";
-import { liveClimb, skyNote, startLive } from "@/lib/live";
+import { liveClimb, liveNote, skyNote, startLive } from "@/lib/live";
 import { followRealSky } from "@/lib/theme";
 import LiveStrip from "./LiveStrip";
 import { beep, chime, honk, horn } from "@/lib/horn";
@@ -27,7 +27,8 @@ import { begin, finish, resetPenalty, score } from "@/lib/score";
 import { BADGES, award, earned, finishBadges, startRun, badges as badgeState } from "@/lib/badges";
 import { PRESENTED_BY, STAY, linkedSponsors } from "@/data/sponsors";
 import { INSTAGRAM, WHATSAPP } from "@/data/plan";
-import { joinRoom, leaveRoom, net, partyFinish, partyLobby, partyStart } from "@/lib/net";
+import { joinRoom, leaveRoom, net, partyFinish, partyLobby, partyStart, watchDriver, watchTarget } from "@/lib/net";
+import { WatchBar, WatchIntro, WatchShare } from "./Watch";
 import { FriendsCard, GIcon, Podium, PlayModes, RoomCard, VoiceHud, showCode, type PlayMode } from "./Party";
 import { anyoneTalking, holdTalk, leaveVoice, voice } from "@/lib/voice";
 import { mix } from "@/lib/engine";
@@ -139,6 +140,7 @@ export default function DriveHud() {
   const [playMode, setPlayMode] = useState<PlayMode>("open"), [friends, setFriends] = useState(false), [inviteCode, setInviteCode] = useState("");
   const [, setPartyV] = useState(0), partySeen = useRef(""), countdown = useRef<HTMLDivElement>(null);
   const choice = useChoice(), [garage, setGarage] = useState(false);
+  const [watchAt, setWatchAt] = useState<{ room: string; w: string } | null>(null); // a Watch me drive link (lib/net)
   const [driverName, setDriverName] = useState(""), [roster, setRoster] = useState<string[]>([]), [invited, setInvited] = useState("");
   const [view, setView] = useState<View>(game.view), [mode, setMode] = useState<QualityMode>(quality.mode);
   // full screen (Android and others: browsers allow it only from a tap, so Start asks, and the ⛶ key); iPhone can't —
@@ -358,7 +360,7 @@ export default function DriveHud() {
       // the tea stall below Lakkidi: a word as you come up to it, until you've had your tea this climb
       const toStall = game.stall - game.s, teaDue = game.stall > 0 && game.teaRun !== score.run && game.phase === "drive";
       const teaNote = !teaDue ? "" : Math.abs(toStall) < 0.45 ? (Math.abs(game.speed) < 0.03 ? "☕ Ordering a chaya…" : "☕ Stop here for a chai break") : toStall > 0 && toStall < 10 ? `☕ Tea stall in ${Math.round(toStall * 10)} m — stop for a chai break` : "";
-      if (note.current) note.current.textContent = game.scrape > 0.05 ? "Scraping the barrier" : game.bump > 0.25 ? "Bump" : teaNote || checkNote() || forestNote() || townNote() || skyNote();
+      if (note.current) note.current.textContent = game.scrape > 0.05 ? "Scraping the barrier" : game.bump > 0.25 ? "Bump" : teaNote || checkNote() || forestNote() || townNote() || liveNote(game.leg === 0 && game.s < game.finishS) || skyNote();
       // the tea itself, for a few seconds after it's served
       const served = game.tea > 0 && performance.now() - game.tea < 4500;
       if (tea.current) tea.current.toggleAttribute("data-on", served);
@@ -376,7 +378,7 @@ export default function DriveHud() {
       } else if (game.climbed !== score.run) summary.current.recorded = false;
       // the climb done with the road open on (not a private room's race, which stops at the gate): cheered as you pass
       // under it, and you keep driving to Kalpetta. Its time and score stay in the pause menu.
-      if (!P && game.started && game.leg === 0 && game.phase === "drive" && game.finishS > 0 && game.s >= game.finishS && game.climbed !== score.run) {
+      if (!P && !net.watching && game.started && game.leg === 0 && game.phase === "drive" && game.finishS > 0 && game.s >= game.finishS && game.climbed !== score.run) {
         game.climbed = score.run;
         if (!(game.jumped && game.clock < 3)) { // (started past the gate with ?at=: there was no climb to cheer)
           const S = summary.current;
@@ -409,6 +411,7 @@ export default function DriveHud() {
   useEffect(() => {
     try { setDriverName((localStorage.getItem("wayanad-name") ?? "").slice(0, NAME_MAX)); } catch {}
     const q = new URLSearchParams(location.search), code = q.get("code");
+    const w = watchTarget(); if (w) { setWatchAt(w); return; }
     if (code) { setInviteCode(code.toUpperCase()); setPlayMode("friends"); return; }
     if (q.get("room")) { setPlayMode("open"); return; }
     try { const m = localStorage.getItem("wayanad-mode") as PlayMode | null; if (m === "solo" || m === "open" || m === "friends") setPlayMode(m); } catch {}
@@ -425,6 +428,13 @@ export default function DriveHud() {
   const quit = () => { setMenu(false); leaveVoice(); if (net.status !== "off") leaveRoom(true); goFull(false); restart(); game.started = false; setFriends(false); setInviteCode(""); };
   /** Leave a private room: back to the title screen. */
   const leaveParty = () => { leaveVoice(); leaveRoom(true); restart(); game.started = false; setFriends(false); setInviteCode(""); };
+  /** A Watch me drive link: into their room without a car, the camera on theirs (lib/watch). */
+  const startWatching = () => {
+    if (!watchAt || !net.enabled) return;
+    if (canFull) goFull(true);
+    game.started = true; game.phase = "drive"; game.paused = false; game.jumped = true;
+    mark("watch"); watchDriver(watchAt.room, watchAt.w);
+  };
   const start = () => {
     if (canFull) goFull(true);
     // Play with friends: the room comes first (make one, or join with a code); the drive starts from its lobby
@@ -597,7 +607,17 @@ export default function DriveHud() {
 
       </div>
 
-      {screen === "start" && (
+      {watchAt && screen !== "start" && <WatchBar />}
+      {screen === "start" && watchAt && (
+        <StartScreen compact
+          title={<>Watch a friend <br /><em>drive, live.</em></>}
+          startLabel="Start watching" onStart={startWatching} waitFor={firstProgress} presentedBy={PRESENTED_BY}
+          footer={<div className={supportStyles.foot}><SupportButton /><SafetyLinks /></div>}
+          beforeStart={<WatchIntro enabled={net.enabled} />}
+          panel={<LiveStrip />}
+        />
+      )}
+      {screen === "start" && !watchAt && (
         <StartScreen compact
           title={<>Drive to <br /><em>Wayanad.</em></>}
           startLabel={!net.enabled || playMode === "solo" ? "Start drive" : playMode === "open" ? "Drive with everyone" : inviteCode ? `Join room ${showCode(inviteCode)}` : "Play with friends"}
@@ -691,6 +711,7 @@ export default function DriveHud() {
           {net.party && (
             <div className={styles.setting} role="group" aria-label={`Room ${net.party.code}`}>
               <span>Room {showCode(net.party.code)}{net.party.host === net.id ? " · you're the host" : ""}</span>
+              <WatchShare />
               {net.party.host === net.id && <button type="button" onClick={() => partyLobby()}>{net.party.mode === "race" ? "End race · back to room" : "Back to room"}</button>}
               <button type="button" onClick={leaveParty}>Leave room</button>
             </div>
@@ -711,7 +732,8 @@ export default function DriveHud() {
             {!net.party && (
               <div className={styles.setting}>
                 <span>{racing() ? `Race to Lakkidi: ${raceList()}` : roster.length ? "On the road with you" : "No one else on your road yet"}</span>
-                <button type="button" onClick={() => void invite()}>{invited || "Invite a friend"}</button>
+                {!net.watching && <button type="button" onClick={() => void invite()}>{invited || "Invite a friend"}</button>}
+                <WatchShare />
               </div>
             )}
             {(roster.length > 0 || net.party) && <Drivers empty="No one else in the room yet" />}

@@ -7,6 +7,7 @@ import {
 } from "three";
 import { CAR, game, setVehicle, type View } from "@/lib/game";
 import { collideRemotes, net } from "@/lib/net";
+import { followWatched } from "@/lib/watch";
 import { settle, simulate, type RoadInfo } from "@/lib/carPhysics";
 import { legRoad, mainRoom, projectMain, street, streets, switchRoads } from "@/lib/streets";
 import { collideOnMain, fleetsOf } from "@/lib/streetTraffic";
@@ -379,7 +380,9 @@ export default function PlayerCar({ curve, forest, choice }: { curve: CatmullRom
     if (game.hold) { game.speed = 0; Object.assign(game.input, { throttle: 0, brake: 0 }); }
     // out on foot (OnFoot): the vehicle stands where you left it, and the keys walk you instead
     if (game.foot.on) game.speed = 0;
-    if (game.started && game.phase === "drive" && !game.paused && !game.hold && !game.foot.on) {
+    // watching someone drive (Watch me drive, lib/watch): their car, where the room says it is; nothing else runs
+    if (net.watching && game.started) followWatched(performance.now());
+    else if (game.started && game.phase === "drive" && !game.paused && !game.hold && !game.foot.on) {
       // the climb ends at the Lakkidi gate. In a private room's race everyone stops there (the room's rounds follow);
       // otherwise the road stays open past it, on through Vythiri to Kalpetta (DriveHud cheers the finish as you pass)
       const gateStop = scrollState.arch * road.length + GATE.after, ending = game.leg === 0 && !!net.party && game.s > gateStop - GATE.brake;

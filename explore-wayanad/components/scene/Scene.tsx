@@ -63,6 +63,8 @@ import Jobs from "../drive/Jobs";
 import Checkposts from "../drive/Checkposts";
 import ForestPosts from "../drive/ForestPosts";
 import LiveSky from "./LiveSky";
+import Festive from "./Festive";
+import Fireworks from "./Fireworks";
 import Underglow from "../drive/Underglow";
 import Stops from "./Stops";
 import StopCrowds from "./StopCrowds";
@@ -204,6 +206,7 @@ function World({ small, weak, mode }: { small: boolean; weak: boolean; mode: "st
       <TeaHedges curve={curve} density={small ? (weak ? 0.3 : 0.5) : 1} />
       <BendSigns curve={curve} />
       <Billboards curve={curve} />
+      {mode === "drive" && <Festive curve={curve} />}
       <Shafts curve={curve} count={small ? (weak ? 8 : 20) : 40} />
       </ShowIn>
       {forest && (
@@ -229,6 +232,7 @@ function World({ small, weak, mode }: { small: boolean; weak: boolean; mode: "st
       <ValleyClouds count={small ? (weak ? 40 : 80) : 160} />
       <Rain count={small ? (weak ? 2500 : 5000) : 9000} />
       {mode === "drive" && <LiveSky />}
+      {mode === "drive" && <Fireworks />}
       {mode === "drive" && <Animals curve={curve} forest={forest?.curve ?? null} />}
       {mode === "drive" && <Suspense fallback={null}><PlayerCar key={`${choice.car}:${choice.colour}:${choice.paintHex ?? ""}:${choice.passenger ?? ""}`} curve={curve} forest={forest?.curve ?? null} choice={choice} /></Suspense>}
       {mode === "drive" && <OnFoot curve={curve} driver={choice.driver} />}

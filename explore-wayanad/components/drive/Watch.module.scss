@@ -1,0 +1,13 @@
+/* Watch me drive (components/drive/Watch): the live bar while you watch, and the share key. */
+.bar { position: fixed; z-index: 7; left: 50%; top: calc(14px + env(safe-area-inset-top, 0px)); transform: translateX(-50%);
+  display: flex; align-items: center; gap: 12px; padding: 8px 8px 8px 14px; border-radius: 999px; max-width: calc(100vw - 24px);
+  background: rgba(14, 31, 26, .78); border: 1px solid rgba(94, 122, 112, .5); backdrop-filter: blur(6px); color: #eef2ee;
+  font: 400 13px/1.2 'Instrument Sans', sans-serif;
+  b { font-weight: 600; } span { color: #b8c7c0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  a { flex: none; color: #0e1f1a; background: #d9a441; border-radius: 999px; padding: 7px 12px; font-weight: 600; text-decoration: none; } }
+.dot { flex: none; display: inline-flex; align-items: center; gap: 6px; font: 600 11px/1 'Instrument Sans', sans-serif; letter-spacing: .14em; color: #e0533d;
+  &::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: #e0533d; animation: pulse 1.8s infinite; } }
+.wait { color: #b8c7c0; }
+.intro { margin: 0 0 12px; font: 400 14px/1.45 'Instrument Sans', sans-serif; color: #b8c7c0; b { color: #eef2ee; } a { color: #d9a441; } }
+@keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(224, 83, 61, .6); } 70% { box-shadow: 0 0 0 7px rgba(224, 83, 61, 0); } 100% { box-shadow: 0 0 0 0 rgba(224, 83, 61, 0); } }
+@media (prefers-reduced-motion: reduce) { .dot::before { animation: none; } }

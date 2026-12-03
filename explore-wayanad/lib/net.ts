@@ -10,6 +10,9 @@
  * Private rooms (Play with friends): `createRoom` asks for a new one and gets its code ("CHAYA-472"), `joinCode` joins
  * one by its code; `net.party` then follows the room's lobby and race (multiplayer/src/index.ts), and the host's choices
  * go back with `partyMode`, `partyStart`, `partyLobby`, a finished climb with `partyFinish`.
+ * Watch me drive: your hello carries a watch token (`watchToken`, kept for the tab); `watchLink()` is the link that lets
+ * friends watch you live. A watcher (`watchDriver`) joins the room without a car and gets that driver's state and the
+ * cars near them; `net.watching` says who and where (lib/watch moves the camera's car to them).
  * One object for the page (the HUD and the scene load in different chunks); no React state per message.
  */
 import { game } from "@/lib/game";
@@ -48,18 +51,22 @@ type NetState = {
   onVoiceFull?: () => void;
   onRtc?: (from: number, data: unknown) => void;
   onWelcome?: () => void;
+  /** watching someone (Watch me drive): their id in the room (0: they aren't driving there now), name, car and leg;
+   * null when you're driving yourself */
+  watching: null | { id: number; name: string; car: Choice; leg: 0 | 1; seen: boolean };
 };
 
 const BASE = (process.env.NEXT_PUBLIC_MP_URL ?? "").replace(/\/$/, "");
 const SEND_MS = 80;
 
 export const net: NetState = ((globalThis as { __wayanadNet?: NetState }).__wayanadNet ??= {
-  enabled: !!BASE, status: "off", id: 0, name: "", room: "", roster: [], remotes: new Map(), version: 0, party: null, voiceIds: [], blocked: new Set(), reported: new Set(),
+  enabled: !!BASE, status: "off", id: 0, name: "", room: "", roster: [], remotes: new Map(), version: 0, party: null, voiceIds: [], blocked: new Set(), reported: new Set(), watching: null,
 });
 net.blocked ??= new Set();
 net.reported ??= new Set();
 net.voiceIds ??= [];
 net.party ??= null; // (an object kept from before a hot reload)
+net.watching ??= null;
 
 /** This tab's key: a dropped connection rejoins a private room as the same racer (and host). */
 function key() {
@@ -67,7 +74,33 @@ function key() {
   catch { return ""; }
 }
 
-let ws: WebSocket | null = null, sender: ReturnType<typeof setInterval> | null = null, retry = 0, wanted: { name: string; room: string | null; car: Choice } | null = null;
+/** This tab's watch token: the end of your Watch me drive link. Not your key (that one rejoins as you). */
+export function watchToken() {
+  try { let w = sessionStorage.getItem("wayanad-watch"); if (!w) { w = Math.random().toString(36).slice(2, 12).replace(/[^a-z0-9]/g, "").padEnd(8, "0"); sessionStorage.setItem("wayanad-watch", w); } return w; }
+  catch { return ""; }
+}
+/** Your Watch me drive link, while you're in a room: friends open it and watch you drive, live. */
+export function watchLink() {
+  const w = watchToken();
+  return net.room && w && typeof location !== "undefined" ? `${location.origin}/?watch=${net.room}.${w}` : "";
+}
+/** A ?watch= link's room and token, or null. */
+export function watchTarget(): { room: string; w: string } | null {
+  if (typeof location === "undefined") return null;
+  const m = (new URLSearchParams(location.search).get("watch") ?? "").match(/^([a-z0-9-]{1,24})\.([a-z0-9]{6,16})$/);
+  return m ? { room: m[1], w: m[2] } : null;
+}
+/** Watch someone drive (their link): into their room without a car. Reconnects like a driver does. */
+export function watchDriver(room: string, w: string) {
+  if (!net.enabled) return;
+  leaveRoom(true);
+  net.watching = { id: 0, name: "", car: DEFAULT_CHOICE, leg: 0, seen: false };
+  wanted = { name: "", room, car: DEFAULT_CHOICE, watch: w };
+  net.status = "connecting";
+  open(room, "", DEFAULT_CHOICE, w);
+}
+
+let ws: WebSocket | null = null, sender: ReturnType<typeof setInterval> | null = null, retry = 0, wanted: { name: string; room: string | null; car: Choice; watch?: string } | null = null;
 
 /** Join a room as `name` driving `car`; `invite`: a room id from an invite link. Safe to call again (rejoins). */
 export async function joinRoom(name: string, invite: string | null, car: Choice = DEFAULT_CHOICE) {
@@ -138,10 +171,14 @@ export const partyLobby = () => partySend({ t: "lobby" });
 /** At the Lakkidi gate in a race: your time (s) and points. */
 export const partyFinish = (time: number, points: number) => partySend({ t: "finish", time, points });
 
-function open(room: string, name: string, car: Choice) {
-  const sock = new WebSocket(`${BASE.replace(/^http/, "ws")}/room/${room}`);
+function open(room: string, name: string, car: Choice, watch?: string) {
+  const sock = new WebSocket(`${BASE.replace(/^http/, "ws")}/room/${room}${watch ? "?watch=1" : ""}`);
   ws = sock;
-  sock.onopen = () => { retry = 0; sock.send(JSON.stringify({ t: "hello", name, car: { m: car.car, c: car.colour, d: car.driver }, key: key() })); };
+  sock.onopen = () => {
+    retry = 0;
+    if (watch) { net.status = "live"; net.room = room; net.version++; sock.send(JSON.stringify({ t: "watch", w: watch })); }
+    else sock.send(JSON.stringify({ t: "hello", name, car: { m: car.car, c: car.colour, d: car.driver }, key: key(), w: watchToken() }));
+  };
   sock.onmessage = (ev) => {
     let m: { t: string; [k: string]: unknown };
     try { m = JSON.parse(ev.data as string); } catch { return; }
@@ -156,13 +193,21 @@ function open(room: string, name: string, car: Choice) {
       net.onWelcome?.();
     } else if (m.t === "roster") {
       const blocked = blockedNames();
-      net.roster = (m.players as { id: number; name: string; car?: { m: string; c: string; d?: string } }[]).filter((p) => p.id !== net.id)
+      net.roster = (m.players as { id: number; name: string; car?: { m: string; c: string; d?: string } }[]).filter((p) => p.id !== net.id || !!net.watching)
         .map((p) => ({ id: p.id, name: p.name, real: p.name, car: { car: (p.car?.m ?? "lakkidi") as Choice["car"], colour: (p.car?.c ?? "white") as Choice["colour"], driver: driverOf(p.car?.d).id } }));
       net.blocked = new Set(net.roster.filter((p) => net.blocked.has(p.id) || blocked.includes(plain(p.real))).map((p) => p.id));
       for (const p of net.roster) if (net.blocked.has(p.id)) p.name = BLOCKED;
       for (const id of net.blocked) net.remotes.delete(id);
       for (const id of net.remotes.keys()) if (!net.roster.some((p) => p.id === id)) net.remotes.delete(id);
       for (const p of net.roster) { const r = net.remotes.get(p.id); if (r) { r.name = p.name; r.car = p.car; } }
+      net.version++;
+    } else if (m.t === "watching" && net.watching) {
+      const W = net.watching, id = m.id as number;
+      if (id) {
+        const c = m.car as { m?: string; c?: string; d?: string } | undefined;
+        Object.assign(W, { id, name: m.name as string, leg: m.leg === 1 ? 1 : 0, seen: true,
+          car: { car: (c?.m ?? "lakkidi") as Choice["car"], colour: (c?.c ?? "white") as Choice["colour"], driver: driverOf(c?.d).id } });
+      } else W.id = 0;
       net.version++;
     } else if (m.t === "renamed") { // the room took your name away (reported by other drivers)
       net.name = m.name as string; net.version++;
@@ -203,7 +248,7 @@ function open(room: string, name: string, car: Choice) {
 }
 
 function send() {
-  if (!ws || ws.readyState !== WebSocket.OPEN || !game.started) return;
+  if (net.watching || !ws || ws.readyState !== WebSocket.OPEN || !game.started) return;
   ws.send(JSON.stringify({ t: "s", s: +game.s.toFixed(3), lat: +game.lat.toFixed(3), psi: +game.psi.toFixed(3), v: +game.speed.toFixed(3), br: game.braking ? 1 : 0, leg: game.leg, ts: Math.round(performance.now()) }));
 }
 
@@ -212,7 +257,7 @@ function schedule() {
   if (!wanted) return;
   net.status = "retrying";
   const w = wanted, delay = Math.min(15_000, 1000 * 2 ** retry++);
-  setTimeout(() => { if (wanted === w && !ws) { if (w.room) open(w.room, w.name, w.car); else void joinRoom(w.name, null, w.car); } }, delay);
+  setTimeout(() => { if (wanted === w && !ws) { if (w.room) open(w.room, w.name, w.car, w.watch); else void joinRoom(w.name, null, w.car); } }, delay);
 }
 
 /** Tell the room you've changed car (the garage); remembered for reconnects. */
@@ -222,7 +267,7 @@ export function sendCar(car: Choice) {
 }
 
 export function leaveRoom(forget = true) {
-  if (forget) { wanted = null; net.party = null; }
+  if (forget) { wanted = null; net.party = null; net.watching = null; }
   net.voiceIds = []; net.onVoice?.();
   if (sender) { clearInterval(sender); sender = null; }
   const sock = ws; ws = null; sock?.close();

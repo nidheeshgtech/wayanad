@@ -57,6 +57,7 @@ export default function MiniMap() {
       if (net.enabled && game.leg === 0 && game.roadLength) {
         const now = performance.now();
         for (const r of net.remotes.values()) {
+          if (r.id === net.watching?.id) continue; // (watching them: theirs is the car you follow)
           if (i >= dots.length) break;
           const st = remoteState(r, now, snap);
           if (!st) continue;

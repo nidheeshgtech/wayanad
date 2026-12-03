@@ -68,6 +68,13 @@ export function applyRealWeather(kind: WeatherName | null) {
   for (const st of Object.values(STATES)) st.next[dryKind] = Math.min(6, (st.next[dryKind] ?? 0) + 3);
   if (!RAINY.includes(weather.state)) { weather.state = dryKind; until = clock + 60; }
 }
+/** The real sky over Kalpetta now (lib/live): its cloud cover and mist (0–1 each, null unknown). Drive mode only: the
+ * game's own drifting sky never goes clearer than the real one (rain still comes only where the showers are planned). */
+let realSky: { cloud: number; mist: number } | null = null;
+export function applyRealSky(cloud: number | null, mist: number | null) {
+  if (!showery || forced) return;
+  realSky = cloud === null && mist === null ? null : { cloud: (cloud ?? 0) * 0.85, mist: mist ?? 0 };
+}
 export function setDriveWeather() {
   showery = true; RAIN_AFTER = 40; DRY_VISITS = 0;
   Object.assign(STATES.clear.next, { partly: 3, overcast: 2, clear: 1 });
@@ -150,8 +157,10 @@ export function stepWeather(dt: number, progress: number, driven = 0) {
     until = clock + h[0] + random() * (h[1] - h[0]);
   }
   const target = STATES[weather.state], ease = (tau: number) => 1 - Math.exp(-dt / tau);
-  weather.cloud += (target.cloud - weather.cloud) * ease(TAU.cloud);
-  weather.mist += (target.mist - weather.mist) * ease(TAU.mist);
+  // (the real sky's a floor under the game's: mist higher up the climb, where the ghat's cloud sits)
+  const floorCloud = realSky && !forced ? realSky.cloud : 0, floorMist = realSky && !forced ? realSky.mist * (0.7 + 0.5 * Math.min(1, Math.max(0, progress))) : 0;
+  weather.cloud += (Math.max(target.cloud, floorCloud) - weather.cloud) * ease(TAU.cloud);
+  weather.mist += (Math.max(target.mist, Math.min(0.85, floorMist)) - weather.mist) * ease(TAU.mist);
   weather.rain += (target.rain - weather.rain) * ease(TAU.rain);
   weather.wet += (Math.min(1, weather.rain * 1.6) - weather.wet) * ease(weather.rain * 1.6 > weather.wet ? TAU.wetUp : TAU.wetDown);
   // cloud shadows: in broken cloud the sun comes and goes over ~half a minute; under full cover it stays mostly hidden

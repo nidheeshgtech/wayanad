@@ -110,6 +110,7 @@ export default function Radar() {
       if (os) {
         let i = 0;
         if (net.enabled) for (const r of net.remotes.values()) {
+          if (r.id === net.watching?.id) continue; // (watching them: theirs is the car you follow)
           if (i >= os.length) break;
           const st = remoteState(r, now, snap);
           if (!st) continue;

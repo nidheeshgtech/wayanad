@@ -90,6 +90,7 @@ export default function RemoteCars({ curve, small }: { curve: CatmullRomCurve3; 
     // the nearest drivers with fresh news, on the road you're on (the drive's first leg)
     const near: { id: number; name: string; car: Choice; st: Snap; d: number }[] = [];
     if (game.leg === 0) for (const r of net.remotes.values()) {
+      if (r.id === net.watching?.id) continue; // (watching them: theirs is the car you follow)
       let snap = snaps.get(r.id); if (!snap) { snap = {} as Snap; snaps.set(r.id, snap); }
       const st = remoteState(r, now, snap);
       if (!st || Math.abs(st.s - game.s) > VIEW) continue;

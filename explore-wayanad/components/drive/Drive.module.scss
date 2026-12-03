@@ -484,3 +484,6 @@
   animation: viewShareIn .35s cubic-bezier(.2, 1.4, .4, 1) both;
   &[hidden] { display: none; } }
 @keyframes viewShareIn { from { opacity: 0; scale: .8; } to { opacity: 1; scale: 1; } }
+
+/* watching a friend drive (components/drive/Watch): nothing to drive, so no pedals, steering, nitro, door or score */
+:global(html[data-watching]) :is(.touch, .nitro, .door, .score, .hornKey, .race, .raceLine) { display: none !important; }

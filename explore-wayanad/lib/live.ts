@@ -3,26 +3,36 @@
  * sunset, the space station's track, real flights overhead, how many are playing and where, today's totals and the
  * fastest climb. Asked for when drive mode opens and every POLL ms while the page is visible; each call also reports
  * what this game did since the last (km, chayas, jobs, a finished climb) under a random id made for this visit.
+ * Also: real traffic on the churam (TomTom, when the server has a key), our own notices (never made up: we post them),
+ * our overrides of the tourist spots' hours, fireworks when someone supports the game, and how thick the air is
+ * (visibility, humidity) for the churam's mist.
  * Off when there's no room server (NEXT_PUBLIC_MP_URL).
  */
 import { game } from "@/lib/game";
-import { applyRealWeather, type WeatherName } from "@/lib/weather";
+import { applyRealSky, applyRealWeather, type WeatherName } from "@/lib/weather";
 import { followRealSky } from "@/lib/theme";
 
 const BASE = (process.env.NEXT_PUBLIC_MP_URL ?? "").replace(/\/$/, "");
 const POLL = 90_000;
 
 export type Plane = { id: string; call: string; lat: number; lon: number; alt: number; gs: number; track: number; at: number };
+export type Churam = { speed: number; free: number; ratio: number; closed: boolean; at: number };
+export type SpotOverride = { closed: boolean; note: string; until: number };
 type Answer = {
-  weather: { temp: number; code: number; rain: number; cloud: number; day: boolean } | null;
+  weather: { temp: number; code: number; rain: number; cloud: number; day: boolean; vis?: number; hum?: number } | null;
   sun: [number, number] | null; iss: number[][]; planes: Plane[]; online: number; drivers: number[][];
   today: { km: number; chaya: number; jobs: number; drives: number }; top: { name: string; sec: number } | null;
+  churam: Churam | null; alert: { text: string; source: string; until: number } | null; spots: Record<string, SpotOverride>;
+  /** when fireworks go up (server ms), the last 15 minutes; `now`: the server's clock, to line ours up with it */
+  fireworks: { at: number; support: boolean }[]; now: number;
 };
-type LiveState = Answer & { ok: boolean; at: number; v: number };
+type LiveState = Answer & { ok: boolean; at: number; v: number; skew: number };
 /** (one object for the page, like lib/game's: the scene and the HUD load in different chunks) */
 export const live: LiveState = ((globalThis as { __wayanadLive?: LiveState }).__wayanadLive ??= {
-  ok: false, at: 0, v: 0, weather: null, sun: null, iss: [], planes: [], online: 0, drivers: [], today: { km: 0, chaya: 0, jobs: 0, drives: 0 }, top: null,
+  ok: false, at: 0, v: 0, skew: 0, weather: null, sun: null, iss: [], planes: [], online: 0, drivers: [], today: { km: 0, chaya: 0, jobs: 0, drives: 0 }, top: null,
+  churam: null, alert: null, spots: {}, fireworks: [], now: 0,
 });
+live.spots ??= {}; live.fireworks ??= []; // (an object kept from before a hot reload)
 
 const id = Math.random().toString(36).slice(2, 12) + Math.random().toString(36).slice(2, 6);
 const out = { odo: -1, chaya: 0, jobs: 0, climb: null as null | { name: string; sec: number } };
@@ -41,9 +51,11 @@ async function call() {
     // (text/plain: a "simple" request, so no CORS preflight before each one)
     const r = await fetch(`${BASE}/live`, { method: "POST", headers: { "content-type": "text/plain" }, body: JSON.stringify(body) });
     if (r.ok) {
-      Object.assign(live, (await r.json()) as Answer, { ok: true, at: Date.now() }); live.v++;
+      const a = (await r.json()) as Partial<Answer>;
+      // (an older server sends none of the newer fields)
+      Object.assign(live, { churam: null, alert: null, spots: {}, fireworks: [] }, a, { ok: true, at: Date.now(), skew: a.now ? Date.now() - a.now : 0 }); live.v++;
       out.odo = odo; out.chaya = 0; out.jobs = 0; out.climb = null;
-      applyRealWeather(realWeather()); followRealSky(live.sun);
+      applyRealWeather(realWeather()); followRealSky(live.sun); applyRealSky(realCloud(), realMist());
     }
   } catch {}
   busy = false;
@@ -130,5 +142,58 @@ export function skyNote() {
   if (skyNow.iss && skyNow.iss.elev > 8) return `🛰 Live: the space station is crossing the Wayanad sky now · look ${toward(skyNow.iss.bearing)}, ${Math.round(skyNow.iss.elev)}° up`;
   const p = skyNow.plane;
   if (p && p.km < 30) return `✈ Live: real flight ${p.name} above you · ${(Math.round(p.alt / 100) * 100).toLocaleString("en-IN")} m up, to the ${toward(p.bearing)}`;
+  return "";
+}
+
+// ---- the air over the churam: real cloud cover and how thick the mist is ----
+/** Real cloud cover in Kalpetta now (0–1), or null. */
+export function realCloud() { return live.weather ? Math.min(1, Math.max(0, live.weather.cloud / 100)) : null; }
+/** How misty it really is (0–1), from the visibility (and the humidity when cloud sits low), or null. Kalpetta is
+ * 800 m lower than the top of the churam's mist belt: the game's mist is somewhat thicker than this says, never thinner. */
+export function realMist() {
+  const w = live.weather; if (!w) return null;
+  const vis = w.vis ?? 0, hum = w.hum ?? 0;
+  const byVis = vis > 0 ? (vis < 1000 ? 0.85 : vis < 3000 ? 0.6 : vis < 8000 ? 0.3 : vis < 15000 ? 0.12 : 0) : 0;
+  const byHum = hum >= 97 && w.cloud > 70 ? 0.5 : hum >= 92 && w.cloud > 50 ? 0.25 : 0;
+  return Math.max(byVis, byHum, w.code === 45 || w.code === 48 ? 0.75 : 0);
+}
+/** "Visibility 2.5 km" for the notes, when it's short enough to say. */
+export function mistWords() {
+  const v = live.weather?.vis; if (!v || v >= 10000) return "";
+  return v < 1000 ? `visibility ${Math.round(v / 50) * 50} m` : `visibility ${(Math.round(v / 500) / 2).toFixed(1).replace(/\.0$/, "")} km`;
+}
+
+// ---- the churam's real traffic (TomTom, via the server) ----
+/** How jammed the real churam is now, 0 (flowing) … 1 (crawling), or 0 when unknown (no key, or over 20 min old). */
+export function churamJam() {
+  const c = live.churam; if (!c || Date.now() - live.skew - c.at > 20 * 60_000) return 0;
+  return c.closed ? 1 : Math.min(1, Math.max(0, (0.85 - c.ratio) / 0.55));
+}
+/** The real churam's traffic, if it's fresh (under 20 minutes old). */
+export function churam() { const c = live.churam; return c && Date.now() - live.skew - c.at <= 20 * 60_000 ? c : null; }
+/** "Real churam traffic now: slow, 18 km/h", or "" when unknown. */
+export function churamWords() {
+  const c = churam(); if (!c) return "";
+  if (c.closed) return "the real churam is closed now";
+  const how = c.ratio > 0.8 ? "moving freely" : c.ratio > 0.55 ? "slow" : c.ratio > 0.3 ? "very slow" : "a jam";
+  return `real churam traffic now: ${how}, ${c.speed} km/h`;
+}
+
+// ---- our notices ----
+/** The notice we've posted, if it's still up. */
+export function liveAlert() { const a = live.alert; return a && Date.now() - live.skew < a.until ? a : null; }
+
+// ---- fireworks (a supporter, or ours) ----
+/** Fireworks due between `from` and `to` (our clock, ms): { at, support }. */
+export function fireworksBetween(from: number, to: number) { return live.fireworks.map((f) => ({ at: f.at + live.skew, support: f.support })).filter((f) => f.at > from && f.at <= to); }
+
+/** The HUD's note line (when nothing nearer has something to say): our notice, the real churam's traffic (while you're
+ * on it), the real mist, each for ten seconds in turn every two minutes. */
+export function liveNote(onChuram: boolean) {
+  const sec = Math.floor(Date.now() / 1000) % 120;
+  const a = liveAlert();
+  if (a && sec < 12) return `⚠ ${a.text}${a.source ? ` · ${a.source}` : ""}`;
+  if (onChuram && sec >= 40 && sec < 50) { const w = churamWords(); if (w) return `🚗 Live: ${w}`; }
+  if (sec >= 80 && sec < 90) { const m = mistWords(); if (m && (realMist() ?? 0) >= 0.3) return `🌫 Live: Kalpetta ${m} · mist on the churam`; }
   return "";
 }

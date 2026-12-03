@@ -22,13 +22,14 @@
  *                      low (under 20); and /play/fps-30-android-web etc., the same split by device (desktop,
  *                      android-web, ios-web, android-app, ios-app), and /play/fps-30-weak etc. on budget phones (lib/device);
  *                      /play/jank if frames over 100 ms came often
+ *   /play/watch  opened a Watch me drive link and started watching; /play/watch-share  shared your own
  * Each step counts once per page load, so "Drive again" doesn't count twice. Totals only: no names, no cookies.
  */
 import { pageview } from "@vercel/analytics";
 import { platform } from "@/lib/native";
 import { device } from "@/lib/device";
 
-export type Step = "loaded" | "started" | "finished" | "drive-on" | "support" | "support-title" | "support-end" | "support-seen-end" | `support-back-${string}` | `sticker-${string}` | "stickers-all" | "open" | "friends" | "walked" | "took" | "left-loading" | "jank" | `load-${string}` | `left-at-${string}` | `${number}min` | `fps-${string}`;
+export type Step = "loaded" | "started" | "finished" | "drive-on" | "support" | "support-title" | "support-end" | "support-seen-end" | `support-back-${string}` | `sticker-${string}` | "stickers-all" | "open" | "friends" | "walked" | "took" | "watch" | "watch-share" | "left-loading" | "jank" | `load-${string}` | `left-at-${string}` | `${number}min` | `fps-${string}`;
 const sent = new Set<string>();
 
 export function mark(step: Step) {

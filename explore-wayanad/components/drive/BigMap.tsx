@@ -9,6 +9,7 @@ import { STATION_ICON, centreOf, stationsOn } from "@/lib/townLife";
 import { FOREST_POSTS, SANCTUARY } from "@/lib/forestPosts";
 import { legRoad, offsetAt, streetDefs } from "@/lib/streets";
 import { live } from "@/lib/live";
+import { spotsNow } from "@/lib/spots";
 import styles from "./BigMap.module.scss";
 
 /* The big map (M, or Map in the menu): the road you're on (OSM, as the radar has it), north up. The drive up: the towns,
@@ -79,6 +80,8 @@ export default function BigMap({ onClose }: { onClose: () => void }) {
   const open = JOBS.filter((j) => (j.road ?? "churam") === which && !jobs.done.has(j.id) && jobs.active?.job.id !== j.id);
   const C = centreOf(which);
   const active = jobs.active;
+  // the tourist spots near this road: open or closed now (data/spots, our closures from lib/live)
+  const spots = spotsNow().filter((x) => x.spot.road === which);
 
   return (
     <div className={styles.veil} role="dialog" aria-modal aria-label="Map of the drive" onClick={onClose}>
@@ -109,11 +112,18 @@ export default function BigMap({ onClose }: { onClose: () => void }) {
             {open.map((j) => { const [x, y] = map.at(j.pick); return <g key={j.id} transform={`translate(${x} ${y})`} className={styles.job} style={{ ["--t" as string]: j.tint }}><circle r={12} /><text y={0.5}>{j.initials}</text></g>; })}
             {active && (() => { const [x, y] = map.at(active.job.drop); return <g transform={`translate(${x} ${y})`} className={styles.drop}><circle r={13} /><text y={0.5}>{active.job.initials}</text></g>; })()}
             {map.places.map((p) => { const [x, y] = map.at(p.along / 10), edge = x > W - 190; return <g key={p.name} transform={`translate(${x} ${y})`} className={styles.place}><circle r={4.5} /><text x={edge ? -12 : 12} y={4} textAnchor={edge ? "end" : "start"}>{p.name.replace("Kerala-Karnataka Border Gate", "Border gate")}</text></g>; })}
+            {spots.filter((x) => !x.spot.off).map((x) => { const [px, py] = map.at(x.spot.s); return <g key={x.spot.id} transform={`translate(${px} ${py})`} className={styles.spot} data-open={x.open || undefined}><circle r={11} /><text y={1}>{x.spot.icon}</text></g>; })}
             {live.drivers.filter(([leg]) => leg === (forest ? 1 : 0)).map(([, s], i) => { const [x, y] = map.at(s); return <circle key={"d" + i} cx={x} cy={y} r={5} className={styles.other} />; })}
             <g ref={you} className={styles.you}><circle r={16} /><path d="M0 -11 L8 9 L0 4.5 L-8 9 Z" /></g>
           </>)}
           {!map && <text x={W / 2} y={H / 2} className={styles.loading}>Loading the map…</text>}
         </svg>
+        {spots.length > 0 && (
+          <ul className={styles.spots} aria-label="Places to visit, open now or not">
+            {spots.map((x) => <li key={x.spot.id} data-open={x.open || undefined}><span aria-hidden>{x.spot.icon}</span><b>{x.spot.name}</b><em>{x.words}{x.note ? ` · ${x.note}` : ""}</em>{x.spot.off ? <small>{x.spot.off} km off the road</small> : null}</li>)}
+            <li className={styles.spotsNote}>Usual hours, not live: check before you go</li>
+          </ul>
+        )}
         <footer>
           <span><i className={styles.kYou} /> You</span>
           {live.online > 1 && <span><i className={styles.kOther} /> {live.online - 1} more driving now, live</span>}

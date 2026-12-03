@@ -9,7 +9,7 @@ export const metadata: Metadata = {
   alternates: { canonical: `${SITE}/privacy` },
 };
 
-const UPDATED = "1 December 2026";
+const UPDATED = "3 December 2026";
 
 /** The privacy policy for the website and the Android app (Google Play needs a public link to it). Server-rendered,
  * no canvas. Written against what the code actually does: lib/net (rooms), lib/voice (peer-to-peer voice),
@@ -49,6 +49,19 @@ export default function Privacy() {
           The room server keeps this only while the room is open. It saves nothing else about you (apart from reports, below); it only counts how many players each room has.
           To stop spam it looks at your internet (IP) address for up to a minute, in memory, and never writes it down.
           The room server runs on Cloudflare.
+        </p>
+
+        <h2>Watch me drive</h2>
+        <p>
+          In a room you can share a Watch me drive link. It holds the room and a random code made for your browser tab. Anyone who opens
+          it can watch your car live while you are in that room: your display name, car and position on the road, and the cars near you.
+          Watchers send nothing about themselves and are not shown to you or other drivers. The code changes when you close the tab, so an old link stops working.
+        </p>
+
+        <h2>Fireworks for supporters</h2>
+        <p>
+          When someone buys the game a chaya on Buy Me a Coffee, Buy Me a Coffee tells our room server, and everyone playing sees fireworks.
+          The room server keeps only when that happened (for 15 minutes), never the supporter&apos;s name, email or amount.
         </p>
 
         <h2>The leaderboard</h2>

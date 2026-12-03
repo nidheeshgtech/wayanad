@@ -39,6 +39,7 @@ const CREW = { full: { near: 4.5, cap: 24, bus: 10, busNear: 7 }, small: { near:
 const RIDERLESS = /^(pulsar|enfield)-real$/;
 const JACKETS = ['#1d2230', '#7a2f34', '#2f4f7a', '#3f5f3a', '#4a4a52', '#8a5a2b'];
 import { ADVERTISE, BUS_SIDES } from '@/data/sponsors';
+import { churamJam } from '@/lib/live'; // (real churam traffic: slower, longer gaps, as rain does)
 const lampGeometry = new BoxGeometry(.025,.013,.005);
 /**
  * Where a vehicle's front actually is at lamp height `y` (its own frame, x across): the first surface met coming from
@@ -307,7 +308,7 @@ export default function Traffic({ curve, small, leg = 0 }: { curve: CatmullRomCu
       const P0 = game.parked; if (onRoad && P0) blocks.push({ distance: P0.s, length: 0.4, lanes: playerLanes({ s: P0.s, lat: P0.lat, speed: 0, halfL: 0.2, halfW: 0.1 }), speed: 0 });
       // a police chase (lib/chase): the patrols after you are driven there, not by the traffic
       const driven = game.active ? tickChase(live, length, (d) => bendAtDistance(curve, d), (v) => vehicleLat(v, widen, length), Math.min(dt, .1)) : NO_CHASE;
-      if (!trafficControl.paused && !game.paused) frameTimed('traffic-sim', () => advanceTraffic(live, curve, dt * trafficControl.rate, weather.rain, zones, onRoad ? game.s : undefined, blocks, driven, widen));
+      if (!trafficControl.paused && !game.paused) frameTimed('traffic-sim', () => advanceTraffic(live, curve, dt * trafficControl.rate, leg === 0 ? Math.min(2.2, weather.rain + churamJam() * 2) : weather.rain, zones, onRoad ? game.s : undefined, blocks, driven, widen));
       if (onRoad && !game.paused) frameTimed('traffic-player', () => { const horn = honking(); Object.assign(trafficControl, { horn }, interactWithPlayer(driven.size ? live.filter(v => !driven.has(v.id)) : live, curve, widen, zones, player, Math.min(dt, .1), horn, fitsAtEdge)); });
     }
     const viewer = game.active || leg === 1 ? undefined : act === 'churam' ? driveT(progress) * length : act === 'kalpetta' ? driveT2(progress) * length : undefined;

@@ -11,7 +11,8 @@ import { weather } from "@/lib/weather";
 import { nightness } from "@/lib/theme";
 import { chase } from "@/lib/chase";
 import { jobs } from "@/lib/jobs";
-import { live, weatherWords } from "@/lib/live";
+import { churam, live, liveAlert, mistWords, realMist, weatherWords } from "@/lib/live";
+import { festival } from "@/lib/festival";
 
 export type StationId = "off" | "kalpetta" | "night" | "ulsavam";
 export const STATIONS: { id: Exclude<StationId, "off">; name: string; freq: string; tag: string; rj: string }[] = [
@@ -128,6 +129,10 @@ function rjLine(id: Exclude<StationId, "off">) {
   if (w) lines.push(`Live from Kalpetta: ippo ${w.ml}. ${live.weather!.code >= 51 ? "Wiper on aakkikko!" : "Nalla drive-inu pattiya samayam."}`);
   if (live.online > 1) lines.push(`Ippo ${live.online} per Wayanad-il drive cheyyunnundu. Hi parayoo, horn adikkoo!`);
   if (live.today.chaya > 5) lines.push(`Innu ellarum koodi ${live.today.chaya.toLocaleString("en-IN")} chaya kudichu, ${live.today.km.toLocaleString("en-IN")} km odichu. Adipoli!`);
+  const fest = festival(); if (fest) lines.push(`${fest.rj}. ${fest.name} aashamsakal, Wayanad-il ninnu!`);
+  const c = churam(); if (c) lines.push(c.closed ? "Live traffic: ippo yathaartha churam adachittirikkunnu. Game-il maathram drive cheyyaam!" : c.ratio < 0.55 ? `Live traffic: yathaartha churam-il ippo block aanu, ${c.speed} km/h. Kshama venam!` : `Live traffic: yathaartha churam-il ippo ${c.speed} km/h, nalla flow.`);
+  const m = mistWords(); if (m && (realMist() ?? 0) >= 0.3) lines.push(`Kalpetta-yil ippo kodamanju, ${m}. Fog light on aakkikko!`);
+  const a = liveAlert(); if (a) lines.push(`Oru ariyippu: ${a.text}`);
   if (live.top) lines.push(`Innathe fastest churam climb: ${live.top.name}, ${Math.floor(live.top.sec / 60)} minute ${Math.round(live.top.sec % 60)} second. Beat cheyyaamo?`);
   lines.push(
     id === "kalpetta" ? "Kalpetta FM, ningalude koode. Oru chaya kudichittu drive cheyyoo." :

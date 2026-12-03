@@ -6,3 +6,5 @@
   b { color: #eef2ee; font-weight: 600; white-space: nowrap; } }
 @keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(224, 83, 61, .6); } 70% { box-shadow: 0 0 0 7px rgba(224, 83, 61, 0); } 100% { box-shadow: 0 0 0 0 rgba(224, 83, 61, 0); } }
 @media (prefers-reduced-motion: reduce) { .head i { animation: none; } }
+.alert { margin: 0 0 8px; padding: 8px 10px; border-radius: 10px; background: rgba(217, 164, 65, .14); border: 1px solid rgba(217, 164, 65, .45); font: 400 13px/1.35 'Instrument Sans', sans-serif; color: #b8c7c0;
+  b { color: #eef2ee; font-weight: 600; } }
