@@ -29,7 +29,13 @@ export default function MapScreen({ onDrive, onClose, mode, onMode, modes }: {
 }) {
   const [sel, setSel] = useState<MapPlace["id"]>("churam"), [hover, setHover] = useState<MapPlace["id"] | null>(null);
   const [going, setGoing] = useState<MapPlace | null>(null), [pins, setPins] = useState(9);
-  const pointer = useRef("mouse");
+  const pointer = useRef("mouse"), leave = useRef<ReturnType<typeof setTimeout>>(undefined);
+  // pointing moves between markers: a short wait before falling back to the picked place, so the panel doesn't flash
+  const point = (id: MapPlace["id"] | null) => {
+    clearTimeout(leave.current);
+    if (id) setHover(id); else leave.current = setTimeout(() => setHover(null), 160);
+  };
+  useEffect(() => () => clearTimeout(leave.current), []);
   const shown = MAP_PLACES.find((p) => p.id === (hover ?? sel))!;
   const friends = modes && mode === "friends";
 
@@ -131,8 +137,8 @@ export default function MapScreen({ onDrive, onClose, mode, onMode, modes }: {
               data-on={shown.id === p.id || undefined} data-picked={sel === p.id || undefined}
               style={{ ...pct(p.pin.x, p.pin.y), animationDelay: `${0.45 + i * 0.22}s` }}
               onPointerDown={(e) => { pointer.current = e.pointerType; }}
-              onMouseEnter={() => setHover(p.id)} onMouseLeave={() => setHover(null)}
-              onFocus={() => setHover(p.id)} onBlur={() => setHover(null)}
+              onMouseEnter={() => point(p.id)} onMouseLeave={() => point(null)}
+              onFocus={() => point(p.id)} onBlur={() => point(null)}
               onClick={() => pick(p)} aria-label={`${p.name}: drive here`}>
               <span className={styles.dot} style={{ backgroundImage: `url(/map/${p.id}-dot.webp)` }} />
               <span className={styles.pinText}><span className={styles.full}>{p.name}</span><span className={styles.short}>{p.short}</span><small>{p.kind}</small></span>
@@ -143,13 +149,20 @@ export default function MapScreen({ onDrive, onClose, mode, onMode, modes }: {
       </div>
 
       <aside className={styles.panel} aria-live="polite">
-        <div key={shown.id} className={styles.place}>
-          <p className={styles.kind}>{shown.kind}</p>
-          <h2 className={styles.name}>{shown.name}</h2>
-          <p className={styles.line}>{shown.line}</p>
-          <div className={styles.photo} style={{ backgroundImage: `url(/map/${shown.id}.webp)` }} />
-          <p className={styles.what}>{shown.what}</p>
-          <p className={styles.far}>{shown.far}</p>
+        {/* every place is laid in the same spot and the shown one fades in: the panel keeps one height, no jumps */}
+        <div className={styles.places}>
+          {MAP_PLACES.map((p) => (
+            <div key={p.id} className={styles.place} data-on={p.id === shown.id || undefined} aria-hidden={p.id !== shown.id}>
+              <div className={styles.head}>
+                <p className={styles.kind}>{p.kind}</p>
+                <h2 className={styles.name}>{p.name}</h2>
+              </div>
+              <div className={styles.photo} style={{ backgroundImage: `url(/map/${p.id}.webp)` }} />
+              <p className={styles.line}>{p.line}</p>
+              <p className={styles.what}>{p.what}</p>
+              <p className={styles.far}>{p.far}</p>
+            </div>
+          ))}
         </div>
         <div className={styles.act}>
         {modes && (
