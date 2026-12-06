@@ -30,7 +30,7 @@ import { modelWheels } from "@/lib/modelWheels";
 import { blurDisc, blurFor, blurMaterial, RIM_INSET } from "@/lib/wheelBlur";
 import { carOf, colourOf, type Choice, type Plate } from "@/data/cars";
 import { driverOf, personHeight } from "@/data/drivers";
-import { hideStandIn, loadCast, makeActor, poseSeat, seat, type Actor, type Seat } from "@/lib/people";
+import { fitHeadroom, hideStandIn, loadCast, makeActor, poseSeat, seat, type Actor, type Seat } from "@/lib/people";
 import { hit, impact, noteCrash } from "@/lib/impact";
 import { announce, crash, drive as scoreDrive, scrape as scoreScrape, score } from "@/lib/score";
 import { frameTimed } from "@/lib/perf";
@@ -360,6 +360,7 @@ export default function PlayerCar({ curve, forest, choice }: { curve: CatmullRom
       // (a model without its own steering wheel part says where the wheel is: data/cars `seat`)
       const wheel = rig.steering?.pivot.position ?? (car.seat ? new Vector3(car.seat.x * LENGTH, car.seat.y * LENGTH, car.seat.z * LENGTH) : null);
       seated.current = seat(actor, rig.body, !!car.bike, LENGTH, wheel, false, car.feet);
+      fitHeadroom(seated.current, rig.body, driverOf(id).height / 10); // (their head under the roof, not through it)
       hideStandIn(rig.root); placed = actor;
     });
     return () => { gone = true; seated.current = null; if (placed) { placed.mixer.stopAllAction(); placed.root.removeFromParent(); } };
@@ -374,6 +375,7 @@ export default function PlayerCar({ curve, forest, choice }: { curve: CatmullRom
       const actor = makeActor(id, src, clips, personHeight(id) / 10);
       const wheel = rig.steering?.pivot.position ?? (car.seat ? new Vector3(car.seat.x * LENGTH, car.seat.y * LENGTH, car.seat.z * LENGTH) : null);
       riding.current = seat(actor, rig.body, !!car.bike, LENGTH, wheel, true, car.feet); placed = actor;
+      fitHeadroom(riding.current, rig.body, personHeight(id) / 10);
     }, () => {});
     return () => { gone = true; riding.current = null; if (placed) { placed.mixer.stopAllAction(); placed.root.removeFromParent(); } };
   }, [rig, choice.passenger, car.bike, car.seat, LENGTH]);

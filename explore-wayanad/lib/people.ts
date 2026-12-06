@@ -8,7 +8,7 @@
  *    all the people share the same rig (bone names), so a clip made on one plays on any. Only rotations are kept, and the
  *    hips' height is carried across in proportion, so a short person doesn't float or sink in someone else's walk.
  */
-import { AnimationClip, AnimationMixer, Box3, Group, Matrix4, Quaternion, QuaternionKeyframeTrack, Vector3, VectorKeyframeTrack, type AnimationAction, type Bone, type KeyframeTrack, type Object3D, type SkinnedMesh, type Sphere } from "three";
+import { AnimationClip, AnimationMixer, Box3, Group, Matrix4, Quaternion, QuaternionKeyframeTrack, Raycaster, Vector3, VectorKeyframeTrack, type AnimationAction, type Bone, type KeyframeTrack, type Mesh, type Object3D, type SkinnedMesh, type Sphere } from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 import { clone } from "three/addons/utils/SkeletonUtils.js";
@@ -514,6 +514,45 @@ export function poseSeat(S: Seat, frame: Object3D, dt: number) {
   else reach(S.actor, { left: frame.localToWorld(sl.copy(S.hands.left)), right: frame.localToWorld(sr.copy(S.hands.right)) },
     { left: spl.copy(S.pole.left).applyQuaternion(sq), right: spr.copy(S.pole.right).applyQuaternion(sq) },
     { left: sal.copy(S.palm.left).applyQuaternion(sq), right: sar.copy(S.palm.right).applyQuaternion(sq) });
+}
+/**
+ * Room for their head. A seat is placed from the steering wheel (seat()), not from the roof, so a tall driver in a low
+ * car (a supercar's roof ~1.2 m up) had their head out through it. Once seated: the top of their head (the head bone
+ * plus `crown` of their height) against the roof straight above it (a ray down onto the vehicle's own meshes; the
+ * roof's inside taken as `skin` under its outside), and if it's through, they sit lower in the seat (up to `sink`) and
+ * then lie back (up to `recline` more rad), as people do in a low car. `height`: theirs, units. Nothing for a bike or a
+ * vehicle with no roof over the seat. Returns how far the head had been through (units).
+ */
+const HEADROOM = { crown: 0.13, skin: 0.006, clear: 0.003, sink: 0.014, recline: 0.45, steps: 10 };
+const rc = new Raycaster(), hv = new Vector3(), hu = new Vector3(), hrq = new Quaternion(), hs = new Vector3();
+export function fitHeadroom(S: Seat, frame: Object3D, height: number) {
+  if (S.legs.bike) return 0;
+  const head = S.actor.bones.get("Head"); if (!head) return 0;
+  const meshes: Mesh[] = [];
+  frame.traverse((o) => { if ((o as Mesh).isMesh && !(o as SkinnedMesh).isSkinnedMesh) { let p: Object3D | null = o; while (p && p !== S.actor.root) p = p.parent; if (!p) meshes.push(o as Mesh); } });
+  if (!meshes.length) return 0;
+  const over = () => {
+    poseSeat(S, frame, 0);
+    frame.updateWorldMatrix(true, true);
+    frame.getWorldQuaternion(hrq); frame.getWorldScale(hs); hu.set(0, 1, 0).applyQuaternion(hrq);
+    const k = hs.y || 1, top = head.getWorldPosition(hv).addScaledVector(hu, HEADROOM.crown * height * k);
+    rc.set(top.clone().addScaledVector(hu, 0.5 * k), hu.clone().negate()); rc.far = 0.5 * k + 0.08 * k;
+    // the first thing from above that's over their head bone: the roof (or a sunroof's glass)
+    const headY = head.getWorldPosition(new Vector3()).dot(hu);
+    const hit = rc.intersectObjects(meshes, false).find((h) => h.point.dot(hu) > headY + 0.004 * k);
+    if (!hit) return 0;
+    return (top.dot(hu) - (hit.point.dot(hu) - HEADROOM.skin * k)) / k + HEADROOM.clear;
+  };
+  const first = over();
+  let o = first, sunk = 0, lay = 0;
+  for (let i = 0; i < HEADROOM.steps && o > 0; i++) {
+    if (sunk < HEADROOM.sink) { const d = Math.min(o, HEADROOM.sink - sunk); S.actor.root.position.y -= d; S.legs.floor -= d; sunk += d; }
+    else if (lay < HEADROOM.recline) { const d = Math.min(HEADROOM.recline - lay, Math.max(0.04, o * 6)); S.lean -= d; lay += d; }
+    else break;
+    o = over();
+  }
+  if (process.env.NODE_ENV !== "production" && first > 0) console.info("[headroom]", JSON.stringify({ through: +first.toFixed(4), sunk: +sunk.toFixed(4), recline: +lay.toFixed(2), left: +Math.max(0, o).toFixed(4) }));
+  return first;
 }
 /** Hide a vehicle's built stand-in driver or rider (its parts are named so). */
 export function hideStandIn(o: Object3D) { o.traverse((m) => { if (m.name === "simple-driver" || m.name === "rider") m.visible = false; }); }

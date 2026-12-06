@@ -6,7 +6,7 @@ import { loadVehicle } from "@/lib/vehicleAssets";
 import { paintedCar } from "@/lib/carModel";
 import { cutBikeWheels } from "@/lib/bikeWheels";
 import { driverOf } from "@/data/drivers";
-import { hideStandIn, loadCast, makeActor, poseSeat, seat, type Seat } from "@/lib/people";
+import { hideStandIn, loadCast, makeActor, poseSeat, seat, type Seat, fitHeadroom } from "@/lib/people";
 import { game } from "@/lib/game";
 import { roundRect } from "@/lib/canvas";
 import { net, remoteState, type Snap } from "@/lib/net";
@@ -147,6 +147,7 @@ export default function RemoteCars({ curve, small }: { curve: CatmullRomCurve3; 
           if (s0.seatKey !== sk) return;
           const wheel = bike ? null : new Vector3(-0.085 * len, 0.255 * len, 0.08 * len);
           s0.seat = seat(makeActor(id, src, clips, driverOf(id).height / 10), s0.root, bike, len, wheel);
+          fitHeadroom(s0.seat, s0.root, driverOf(id).height / 10);
           hideStandIn(s0.root);
         });
       }
