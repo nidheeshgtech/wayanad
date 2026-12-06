@@ -1,4 +1,5 @@
 "use client";
+import { addCircles } from "@/lib/solids";
 import { clearAt } from "@/lib/stops";
 import { timed } from "@/lib/perf";
 import { useEffect, useState } from "react";
@@ -140,6 +141,7 @@ export default function Vegetation({ curve, density = 1, alphaToCoverage = true,
       const count = Math.round(s.perUnit * effective * density), mats = new Float32Array(count * 16), cols = new Float32Array(count * 3);
       const aspect = CARDS[s.name].aspect;
       let placed = 0;
+      const trunks: number[] = [];
       for (let tries = 0; placed < count && tries < count * 6; tries++) {
         if ((tries & 63) === 0 && sl.due()) await sl.pause();
         const t = random();
@@ -162,6 +164,7 @@ export default function Vegetation({ curve, density = 1, alphaToCoverage = true,
         // mirrored half the time and a little wider or narrower, so repeated cards don't read as copies
         const wide = tall * aspect * (0.85 + random() * 0.35), flip = random() < 0.5 ? -1 : 1;
         m.compose(new Vector3(x, y - tall * 0.02, z), q.setFromAxisAngle(up, random() * Math.PI * 2), new Vector3(wide * flip, tall, wide));
+        if (s.trunk) trunks.push(x, z, s.name === "bamboo" ? 0.06 : 0.022 + tall * 0.007); // (solid: lib/solids — driven and walked round)
         m.toArray(mats, placed * 16);
         let roll = random() * TINT_TOTAL, tint = TINTS[0][1];
         for (const [w, rgb] of TINTS) { if ((roll -= w) <= 0) { tint = rgb; break; } }
@@ -169,6 +172,7 @@ export default function Vegetation({ curve, density = 1, alphaToCoverage = true,
         cols.set([tint[0] * v, tint[1] * v, tint[2] * v], placed * 3);
         placed++;
       }
+      addCircles(curve, trunks);
       // one mesh per map tile (TILE units square): three culls each against the view (and the sun's shadow box) by its
       // own bounds, so the forest behind you or across the ridge isn't drawn. In placement order within a tile, which is
       // random along the road, so Quality's thinning (drawing the first N) stays even.

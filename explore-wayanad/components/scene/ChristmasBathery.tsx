@@ -11,6 +11,7 @@
  * About 45 draws in all; the lights, however many, are one.
  */
 import { useEffect, useMemo } from "react";
+import { setExtra } from "@/lib/solids";
 import { useFrame, useThree } from "@react-three/fiber";
 import { AdditiveBlending, BoxGeometry, BufferAttribute, BufferGeometry, CatmullRomCurve3, Color, CylinderGeometry, DoubleSide, Group, InstancedMesh, Mesh, MeshBasicMaterial, Object3D, PlaneGeometry, Points, PointsMaterial, Vector3 } from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
@@ -213,13 +214,13 @@ export default function ChristmasBathery({ curve }: { curve: CatmullRomCurve3 })
       const score = Math.min(c, 0.45) * 3 - off * 0.5 - Math.abs(s - 34) * 0.012;
       if (!best || score > best.score) best = { x: p.x, z: p.z, c, score, s };
     }
-    const tree = { at: null as Vector3 | null, top: null as Vector3 | null };
+    const tree = { at: null as Vector3 | null, top: null as Vector3 | null, r: 0 };
     if (best) {
       const r = Math.min(0.38, (best.c - 0.03) / 1.2), h = Math.min(1.5, Math.max(0.85, r * 3.8)), y = height(best.x, best.z);
       const t = christmasTree(r, h), tg = new Group(); tg.position.set(best.x, y, best.z);
       const baked = bake(t.g); tg.add(baked); root.add(tg); tg.updateMatrixWorld(true);
       for (let i = 0; i < t.lightPos.length; i += 3) { const v = new Vector3(t.lightPos[i], t.lightPos[i + 1], t.lightPos[i + 2]).add(tg.position); lightPos.push(v.x, v.y, v.z); lightCol.push(t.lightCol[i], t.lightCol[i + 1], t.lightCol[i + 2]); }
-      const top = t.top.clone().add(tg.position); glow(top, 0xffd27a, 2.2); tree.at = tg.position.clone(); tree.top = top;
+      const top = t.top.clone().add(tg.position); glow(top, 0xffd27a, 2.2); tree.at = tg.position.clone(); tree.top = top; tree.r = r;
       const gift = gifts(12, r * 0.9); gift.position.copy(tg.position); root.add(bake(gift));
       neonLights.push({ x: tg.position.x, y: y + h * 0.4, z: tg.position.z, color: new Color(GOLD), power: 1.2 });
       if (process.env.NODE_ENV !== "production") console.info("[xmas] tree at s", best.s, "clear", best.c.toFixed(2), "r", r.toFixed(2), "h", h.toFixed(2));
@@ -264,6 +265,8 @@ export default function ChristmasBathery({ curve }: { curve: CatmullRomCurve3 })
   }, [curve]);
 
   useEffect(() => { setLights("xmas-bathery", built.neonLights); return () => setLights("xmas-bathery", []); }, [built]);
+  // the tree is solid (lib/solids): you drive and walk round it — while it's up
+  useEffect(() => { const at = built.tree.at; if (at) setExtra(curve, "xmas-tree", [at.x, at.z, built.tree.r * 0.9]); return () => setExtra(curve, "xmas-tree", null); }, [built, curve]);
 
   useFrame(({ clock }, dt) => {
     const t = clock.elapsedTime, n = nightness(), scale = (size.height * dpr) / 2;

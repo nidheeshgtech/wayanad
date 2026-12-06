@@ -10,7 +10,19 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const OUT = "public/models/traffic/boards", W = 512, H = 128;
-const TEXTS = { ml: ["കോഴിക്കോട്"], en: ["KOZHIKODE"], both: ["കോഴിക്കോട്", "KOZHIKODE"] };
+// where the buses on NH766 are going (lib/vehicleAssets BOARD_DESTINATIONS): Kozhikode keeps the old file names
+// (led-ml.webp…); the rest are led-mysuru-ml.webp and so on
+const PLACES = {
+  kozhikode: ["കോഴിക്കോട്", "KOZHIKODE"],
+  bathery: ["സുൽത്താൻ ബത്തേരി", "SULTHAN BATHERY"],
+  kalpetta: ["കൽപ്പറ്റ", "KALPETTA"],
+  mysuru: ["മൈസൂരു", "MYSURU"],
+  bengaluru: ["ബെംഗളൂരു", "BENGALURU"],
+};
+const TEXTS = Object.fromEntries(Object.entries(PLACES).flatMap(([id, [ml, en]]) => {
+  const pre = id === "kozhikode" ? "" : `${id}-`;
+  return [[`${pre}ml`, [ml]], [`${pre}en`, [en]], [`${pre}both`, [ml, en]]];
+}));
 const STYLES = {
   led: { bg: "#0b0b0a", ink: "#ffb22e", glow: "0 0 6px rgba(255,170,40,.75)", frame: "#1d1d1b", dots: true },
   painted: { bg: "#f1e7c8", ink: "#7d1414", ink2: "#151515", glow: "none", frame: "#2a2a28", dots: false },
@@ -23,7 +35,8 @@ const page = (style, lines) => `<!doctype html><html><head><meta charset="utf-8"
 .l+.l{color:${style.ink2 ?? style.ink}}
 .one .l{font-size:66px}.two .l{font-size:42px}.two .l+.l{font-size:34px;letter-spacing:.08em}
 .b::after{content:"";position:absolute;inset:0;${style.dots ? "background:radial-gradient(circle,transparent 55%,rgba(0,0,0,.55) 60%) 0 0/4px 4px" : "background:linear-gradient(transparent,rgba(0,0,0,.06))"}}
-</style></head><body><div class="b ${lines.length === 1 ? "one" : "two"}">${lines.map((l) => `<div class="l">${l}</div>`).join("")}</div></body></html>`;
+</style></head><body><div class="b ${lines.length === 1 ? "one" : "two"}">${lines.map((l) => `<div class="l">${l}</div>`).join("")}</div>
+<script>document.fonts.ready.then(() => { for (const l of document.querySelectorAll(".l")) { let f = parseFloat(getComputedStyle(l).fontSize); while (l.scrollWidth > ${W - 40} && f > 12) { f -= 1; l.style.fontSize = f + "px"; } } document.body.dataset.fit = "1"; });</script></body></html>`;
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const profile = join(tmpdir(), `boards-${process.pid}`);
@@ -45,6 +58,7 @@ for (const [styleName, style] of Object.entries(STYLES)) for (const [textName, l
   writeFileSync(html, page(style, lines));
   await send("Page.navigate", { url: `file://${html}` });
   for (let i = 0; i < 40; i++) { const r = await send("Runtime.evaluate", { expression: "document.fonts.status === 'loaded' && document.fonts.check('700 40px \"Noto Sans Malayalam\"')", returnByValue: true }); if (r.result?.result?.value) break; await wait(250); }
+  for (let i = 0; i < 20; i++) { const r = await send("Runtime.evaluate", { expression: "document.body.dataset.fit === '1'", returnByValue: true }); if (r.result?.result?.value) break; await wait(150); }
   await wait(300);
   const shot = await send("Page.captureScreenshot", { format: "png", clip: { x: 0, y: 0, width: W, height: H, scale: 1 } });
   const png = join(tmpdir(), `board-${styleName}-${textName}.png`), out = `${OUT}/${styleName}-${textName}.webp`;

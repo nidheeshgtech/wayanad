@@ -9,7 +9,9 @@ import { laneLat, paintOf, trafficControl, vehiclePose, VEHICLES } from "@/lib/t
 import type { BorrowId } from "@/data/cars";
 import { driverOfVehicle, someDriver } from "@/lib/crew";
 import { announce } from "@/lib/score";
-import { height, roadShapeAt, SECTION } from "@/lib/terrain";
+import { churamEndT, height, roadShapeAt, SECTION } from "@/lib/terrain";
+import { groundOpen, OPEN } from "@/lib/offroad";
+import { solidAt } from "@/lib/solids";
 import { stopFloor } from "@/lib/stops";
 import { driverOf, personHeight, type DriverId, type PersonId } from "@/data/drivers";
 import { loadCast, makeActor, settleHands, type Actor } from "@/lib/people";
@@ -48,7 +50,7 @@ const scoldKind = (name: string) => /bus|ksrtc/.test(name) ? "bus" : /lorry/.tes
 /** A speech bubble in the game's look (as the HUD's notices): a chamfered panel of dark teal glass, a neon edge — gold
  * at the ends, teal along — glowing a little, a small pointer under it, the words in white bold italic; a sprite above
  * someone's head. */
-function bubble(text: string) {
+export function bubble(text: string) {
   const c = document.createElement("canvas"); c.width = 640; c.height = 176;
   const g = c.getContext("2d")!;
   g.font = "italic 800 44px 'Instrument Sans', Arial, sans-serif";
@@ -76,7 +78,11 @@ function bubble(text: string) {
 // (in front of it, where it stopped for you — traffic keeps a few metres back — or beside its doors)
 const HOP = { ahead: 1.0, along: 0.08, across: 0.25, stopped: 0.12 };
 
-export default function OnFoot({ curve, driver }: { curve: CatmullRomCurve3; driver: DriverId }) {
+export default function OnFoot({ curve: churam, forest, driver }: { curve: CatmullRomCurve3; forest: CatmullRomCurve3 | null; driver: DriverId }) {
+  // the road you're on: the churam, or the forest road (NH766 through Bathery) on leg 1 — everything here is measured
+  // along it (walking on the forest road used to be measured against the churam, so every step was refused)
+  const roadOf = () => (game.leg === 1 && forest ? forest : churam);
+  const widenAt = (t: number) => (game.leg === 1 && forest ? 0 : roadShapeAt(t).widen);
   const holder = useMemo(() => { const g = new Group(); g.name = "on-foot"; g.visible = false; return g; }, []);
   const actor = useRef<Actor | null>(null);
   const { gl, camera: cam0 } = useThree();
@@ -115,7 +121,7 @@ export default function OnFoot({ curve, driver }: { curve: CatmullRomCurve3; dri
 
   /** Where (x, z) is on the road: along it (s, kept from last time and nudged), across it, and the ground's height. */
   const place = (x: number, z: number, s: number) => {
-    const L = curve.getLength();
+    const curve = roadOf(), L = curve.getLength();
     for (let i = 0; i < 3; i++) {
       const t = Math.min(1, Math.max(0, s / L));
       curve.getPointAt(t, T.p); curve.getTangentAt(t, T.tan).setY(0).normalize();
@@ -124,33 +130,40 @@ export default function OnFoot({ curve, driver }: { curve: CatmullRomCurve3; dri
     const t = Math.min(1, Math.max(0, s / L));
     curve.getPointAt(t, T.p); curve.getTangentAt(t, T.tan).setY(0).normalize();
     T.left.set(T.tan.z, 0, -T.tan.x);
-    const lat = (x - T.p.x) * T.left.x + (z - T.p.z) * T.left.z, edge = SECTION.half + roadShapeAt(t).widen;
-    // on a stop's floor (the viewpoint's terrace, a kada): its floor, not the ground under it (lib/stops)
-    const floor = stopFloor(curve, x, z);
+    const lat = (x - T.p.x) * T.left.x + (z - T.p.z) * T.left.z, edge = SECTION.half + widenAt(t);
+    // on a stop's floor (the viewpoint's terrace, a kada): its floor, not the ground under it (lib/stops; the churam's)
+    const floor = curve === churam ? stopFloor(curve, x, z) : null;
     const y = floor ? floor.y : Math.abs(lat) <= edge + 0.02 ? T.p.y - 0.588 : height(x, z);
-    return { s, lat, y, floor };
+    return { s, lat, y, floor, t, road: T.p.y - 0.588 };
+  };
+  /** Off the road where the ground is open (lib/offroad): beside the forest road and on the plateau, out among the
+   * trees and clearings — round the trunks, boulders and buildings, not up a bank. */
+  const roamOpen = (x: number, z: number, at: { lat: number; t: number; road: number }) => {
+    const curve = roadOf(), plateau = curve === churam;
+    if (plateau && at.t <= churamEndT() + 0.004) return false;
+    return Math.abs(at.lat) < SECTION.half + OPEN.far + 0.2 && groundOpen(curve, x, z, at.road, 0.03, plateau);
   };
 
   /** Is (s, lat) inside a vehicle — the traffic, the one you came in, your own parked one? Vehicles are solid: you walk
    * round them, not through their doors (a step that would take you further in is refused; one out is always let go). */
   const blocked = (s: number, lat: number, s0: number, lat0: number) => {
-    const L = curve.getLength(), BODY = 0.025;
+    const curve = roadOf(), L = curve.getLength(), BODY = 0.025;
     const inside = (cs: number, clat: number, halfL: number, halfW: number, at: number, al: number) =>
       Math.max(Math.abs(at - cs) - halfL, Math.abs(al - clat) - halfW) < BODY;
     const deeper = (cs: number, clat: number, halfL: number, halfW: number) =>
       inside(cs, clat, halfL, halfW, s, lat) && Math.max(Math.abs(s - cs) - halfL, Math.abs(lat - clat) - halfW) < Math.max(Math.abs(s0 - cs) - halfL, Math.abs(lat0 - clat) - halfW);
     if (deeper(game.s, game.lat, CAR.halfL, CAR.halfW)) return true;
     const P = game.parked; if (P && deeper(P.s, P.lat, 0.2, 0.1)) return true;
-    for (const v of trafficControl.fleet) {
+    if (trafficControl.curve === curve) for (const v of trafficControl.fleet) {
       if (Math.abs(v.distance - s) > 0.6) continue;
       const spec = VEHICLES[v.kind], t = Math.min(1, Math.max(0, v.distance / L));
-      if (deeper(v.distance, laneLat(v, roadShapeAt(t).widen), spec.length / 2, spec.width / 2)) return true;
+      if (deeper(v.distance, laneLat(v, widenAt(t)), spec.length / 2, spec.width / 2)) return true;
     }
     return false;
   };
 
   useFrame(({ camera, scene }, dt) => {
-    const F = game.foot, A = actor.current;
+    const F = game.foot, A = actor.current, curve = roadOf();
     dt = game.paused ? 0 : Math.min(dt, 0.1);
     // the driver you took it from: stands and tells you off (two lines), facing you, then walks away down the road
     const W = thrown.current;
@@ -217,7 +230,7 @@ export default function OnFoot({ curve, driver }: { curve: CatmullRomCurve3; dri
           const name = VEHICLES[v.kind].name, own = getChoice(), spec = VEHICLES[v.kind];
           // its driver (the one you saw at the wheel, or someone who'd drive it) gets out by their door — the right — and
           // isn't pleased; then walks off back down the road
-          const pose = vehiclePose(curve, v, (tt: number) => roadShapeAt(tt).widen);
+          const pose = vehiclePose(curve, v, widenAt);
           const door = new Vector3(-(spec.width / 2 + 0.05), 0, spec.length * 0.18).applyQuaternion(pose.rotation).add(pose.position);
           const fwd = new Vector3(0, 0, 1).applyQuaternion(pose.rotation), out = new Vector3(-1, 0, 0).applyQuaternion(pose.rotation);
           const there = place(door.x, door.z, v.distance);
@@ -225,7 +238,7 @@ export default function OnFoot({ curve, driver }: { curve: CatmullRomCurve3; dri
           throwOut(spec.name === "police" ? "guard" : driverOfVehicle(v.id) ?? someDriver(v.id), // (the police jeep's: Varghese, in khaki)
             door.x, door.z, there.y, there.s, Math.atan2(F.x - door.x, F.z - door.z), Math.atan2(awayDir.x, awayDir.z), scoldKind(name));
           setBorrow({ ...own, car: TAKE[name], paintHex: WHITE.test(name) ? "#f2f3f1" : PAINTED.test(name) ? paintOf(v) : undefined }); mark("took");
-          const t = Math.min(1, Math.max(0, v.distance / curve.getLength())), lat = Math.max(-0.25, Math.min(0.25, laneLat(v, roadShapeAt(t).widen)));
+          const t = Math.min(1, Math.max(0, v.distance / curve.getLength())), lat = Math.max(-0.25, Math.min(0.25, laneLat(v, widenAt(t))));
           resetCar(v.distance); game.lat = lat; game.prev.lat = lat;
           v.distance = (v.distance + curve.getLength() * 0.5) % curve.getLength(); // (gone from the road: it's yours now)
           F.on = false; F.hop = -1; holder.visible = false; ride.current = null; // (the drawn vehicle is about to change)
@@ -272,10 +285,10 @@ export default function OnFoot({ curve, driver }: { curve: CatmullRomCurve3; dri
       const next = place(nx, nz, st.s);
       // not up a cut face, not over the edge, not off into the trees, not far from the vehicle
       // (on the terrace: anywhere inside its railings; off it only back toward the road — the railings hold you in)
-      const was = stopFloor(curve, F.x, F.z);
+      const was = curve === churam ? stopFloor(curve, F.x, F.z) : null;
       const railing = !!was?.viewpoint && !next.floor && was.v > 0.12;
-      const ok = (Math.abs(next.lat) < ROAM.side || !!next.floor) && next.y - st.y < ROAM.climb && st.y - next.y < ROAM.drop && Math.abs(next.s - game.s) < ROAM.along
-        && !railing && !blocked(next.s, next.lat, F.s, F.lat);
+      const ok = (Math.abs(next.lat) < ROAM.side || !!next.floor || roamOpen(nx, nz, next)) && next.y - st.y < ROAM.climb && st.y - next.y < ROAM.drop && Math.abs(next.s - game.s) < ROAM.along
+        && !railing && !blocked(next.s, next.lat, F.s, F.lat) && !solidAt(curve, nx, nz, 0.025);
       if (ok) { F.x = nx; F.z = nz; st.s = next.s; st.y = next.y; st.moved += Math.abs(v) * dt; }
     } else { const here = place(F.x, F.z, st.s); st.s = here.s; st.y = here.y; } // (standing: kept on the ground wherever they are)
     // the step matched to the pace (each person's own stride in the clips: lib/people pace); backwards, the walk reversed
@@ -292,14 +305,14 @@ export default function OnFoot({ curve, driver }: { curve: CatmullRomCurve3; dri
     // parked, if you're in someone else's
     const here = place(F.x, F.z, st.s); F.s = here.s; F.lat = here.lat;
     F.hop = -1; F.hopBike = false;
-    if (!F.near && game.leg === 0) for (const v of trafficControl.fleet) {
+    if (!F.near && trafficControl.curve === curve) for (const v of trafficControl.fleet) {
       const name = VEHICLES[v.kind].name;
       const ds = F.s - v.distance, half = VEHICLES[v.kind].length / 2;
       // (either way along the road: one coming down is turned round as you take it)
       const front = v.direction === 1 ? ds : -ds;
       if (!(name in TAKE) || Math.abs(v.speed) > HOP.stopped || front > half + HOP.ahead || front < -half - HOP.along) continue;
       const t = Math.min(1, Math.max(0, v.distance / curve.getLength()));
-      if (Math.abs(laneLat(v, roadShapeAt(t).widen) - F.lat) > VEHICLES[v.kind].width / 2 + HOP.across) continue;
+      if (Math.abs(laneLat(v, widenAt(t)) - F.lat) > VEHICLES[v.kind].width / 2 + HOP.across) continue;
       F.hop = v.id; F.hopBike = TAKE[name] === "kuruva"; break;
     }
     const P = game.parked;

@@ -2,8 +2,9 @@
 import { use, useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { Box3, BoxGeometry, CanvasTexture, CatmullRomCurve3, Group, Mesh, MeshStandardMaterial, PlaneGeometry, Quaternion, Raycaster, SRGBColorSpace, Texture, TextureLoader, Vector3, type Object3D } from 'three';
-import { destinationBoard, hasBoard, loadVehicle, type BoardText } from '@/lib/vehicleAssets';
+import { boardPlace, destinationBoard, hasBoard, loadVehicle, type BoardText } from '@/lib/vehicleAssets';
 import { forestRoad, height, roadDistance, roadShapeAt } from '@/lib/terrain';
+import { crossingBlocks } from './Pedestrians';
 import { AMBULANCE, POLICE, fileOf, advanceTraffic, bendAtDistance, createFleet, edgeRoom, interactWithPlayer, interactWithViewer, passingZones, playerLanes, trafficControl, TRAFFIC_PAINTS, VEHICLES, vehicleLat, vehiclePose, type Obstacle, type Player, type Vehicle } from '@/lib/traffic';
 import { CAR, game } from '@/lib/game';
 import { honk, honking } from '@/lib/horn';
@@ -134,6 +135,21 @@ function footprintOk(curve: CatmullRomCurve3, v: Vehicle, widen: (t: number) => 
 }
 /** `leg`: which road this is in drive mode (0 the drive from Adivaram, 1 the forest road from Sulthan Bathery: Scene
  * mounts the one you're on). */
+/** Horns from the queue behind something stopped in the road (lib/traffic OVERTAKE `stuck`): after a couple of
+ * seconds the nearest stuck vehicle sounds its horn, then every few seconds someone does — a bus or lorry its own. */
+const queueHorn = { next: 0 };
+function queueHorns(fleet: Vehicle[], dt: number) {
+  void dt;
+  const now = performance.now() / 1000;
+  if (now < queueHorn.next) return;
+  let who: Vehicle | null = null;
+  for (const v of fleet) if ((v.stuck ?? 0) > 1.6 && Math.abs(v.distance - game.s) < 4 && (!who || Math.abs(v.distance - game.s) < Math.abs(who.distance - game.s))) who = v;
+  if (!who) return;
+  const name = VEHICLES[who.kind].name;
+  honk({ audible: true, preview: true, kind: /bus|ksrtc/.test(name) ? 'bus' : /lorry/.test(name) ? 'lorry' : 'car' });
+  queueHorn.next = now + 2.6 + ((who.id * 7) % 5) * .6;
+}
+
 export default function Traffic({ curve, small, leg = 0 }: { curve: CatmullRomCurve3; small: boolean; leg?: 0 | 1 }) {
   const widen = leg === 1 ? flat : churamWiden;
   const models = use(loadAssets()), last = useRef<number | null>(null);
@@ -216,9 +232,10 @@ export default function Traffic({ curve, small, leg = 0 }: { curve: CatmullRomCu
         const back = redCross(.05); back.position.set(0, .11, -spec.length / 2 - .004); back.rotation.y = Math.PI; root.add(back);
       }
     }
-    // buses: a route board on the front — some in Malayalam, some English, some both
+    // buses: a route board on the front — some in Malayalam, some English, some both — where it's going: the way it's
+    // headed on this road (lib/vehicleAssets boardPlace)
     if (hasBoard(spec.name)) {
-      const board = destinationBoard(spec.name, (['ml', 'en', 'both'] as BoardText[])[Math.floor(v.id / 12) % 3], spec, model);
+      const board = destinationBoard(spec.name, (['ml', 'en', 'both'] as BoardText[])[Math.floor(v.id / 12) % 3], spec, model, boardPlace(leg, v.direction, v.id, /private/.test(spec.name)));
       owned.push(board.material as MeshStandardMaterial);
       if ((board.material as MeshStandardMaterial).emissiveMap) { board.material.userData.board = true; lights.push(board.material as MeshStandardMaterial); }
       root.add(board);
@@ -295,20 +312,22 @@ export default function Traffic({ curve, small, leg = 0 }: { curve: CatmullRomCu
       const player: Player = { s: game.s, lat: game.lat, speed: game.speed, halfL: CAR.halfL, halfW: CAR.halfW };
       // in the way too: you on foot (standing in a lane stops it — wave one down), and your own car parked where you
       // left it when you took another (lib/game `parked`)
-      const blocks: Obstacle[] = onRoad ? [{ distance: game.s, length: CAR.halfL * 2, lanes: playerLanes(player), speed: game.speed * Math.cos(game.psi) }] : [];
+      const blocks: Obstacle[] = onRoad ? [{ distance: game.s, length: CAR.halfL * 2, lanes: playerLanes(player), speed: game.speed * Math.cos(game.psi), lat: game.lat, halfW: CAR.halfW + Math.abs(Math.sin(game.psi)) * CAR.halfL }] : [];
       // Kalpetta: the crossing's signal on red, and the buses pulling in at the stand (lib/townLife)
-      if (game.leg === 0) { blocks.push(...signalStops(), ...streetBlocks()); busStops(live); }
+      if (game.leg === 0) { blocks.push(...signalStops(), ...streetBlocks(), ...crossingBlocks()); busStops(live); } // (and people crossing the road)
       const rubble = stageBlock(); if (rubble) blocks.push({ ...rubble, lanes: [1, -1], keep: 0.12 }); // (a staged rockfall, filming only)
       // you, in the police jeep or the ambulance, siren going: the traffic ahead of you pulls over, as for theirs
       if (own.siren && onRoad && Math.abs(game.speed) > .15) for (const v of live) {
         const gap = v.distance - game.s;
         if (v.direction === 1 ? gap > 0 && gap < 3.5 : Math.abs(gap) < 2.5) v.aside = 1.2;
       }
-      if (onRoad && game.foot.on) blocks.push({ distance: game.foot.s, length: 0.06, lanes: playerLanes({ s: game.foot.s, lat: game.foot.lat, speed: 0, halfL: 0.03, halfW: 0.035 }), speed: 0, keep: 0.2 });
-      const P0 = game.parked; if (onRoad && P0) blocks.push({ distance: P0.s, length: 0.4, lanes: playerLanes({ s: P0.s, lat: P0.lat, speed: 0, halfL: 0.2, halfW: 0.1 }), speed: 0 });
+      if (onRoad && game.foot.on) blocks.push({ distance: game.foot.s, length: 0.06, lanes: playerLanes({ s: game.foot.s, lat: game.foot.lat, speed: 0, halfL: 0.03, halfW: 0.035 }), speed: 0, keep: 0.2, lat: game.foot.lat, halfW: 0.05 });
+      const P0 = game.parked; if (onRoad && P0) blocks.push({ distance: P0.s, length: 0.4, lanes: playerLanes({ s: P0.s, lat: P0.lat, speed: 0, halfL: 0.2, halfW: 0.1 }), speed: 0, lat: P0.lat, halfW: 0.1 });
       // a police chase (lib/chase): the patrols after you are driven there, not by the traffic
       const driven = game.active ? tickChase(live, length, (d) => bendAtDistance(curve, d), (v) => vehicleLat(v, widen, length), Math.min(dt, .1)) : NO_CHASE;
       if (!trafficControl.paused && !game.paused) frameTimed('traffic-sim', () => advanceTraffic(live, curve, dt * trafficControl.rate, leg === 0 ? Math.min(2.2, weather.rain + churamJam() * 2) : weather.rain, zones, onRoad ? game.s : undefined, blocks, driven, widen));
+      // stuck behind you a while: the queue lets you know (one horn at a time, the nearest first, now and then)
+      if (onRoad && !game.paused) queueHorns(live, Math.min(dt, .1));
       if (onRoad && !game.paused) frameTimed('traffic-player', () => { const horn = honking(); Object.assign(trafficControl, { horn }, interactWithPlayer(driven.size ? live.filter(v => !driven.has(v.id)) : live, curve, widen, zones, player, Math.min(dt, .1), horn, fitsAtEdge)); });
     }
     const viewer = game.active || leg === 1 ? undefined : act === 'churam' ? driveT(progress) * length : act === 'kalpetta' ? driveT2(progress) * length : undefined;

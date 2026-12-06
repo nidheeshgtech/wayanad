@@ -1,4 +1,5 @@
 "use client";
+import { addCircles, addRings } from "@/lib/solids";
 import { timed } from "@/lib/perf";
 import { freeze } from "@/lib/freeze";
 import { useMemo } from "react";
@@ -250,6 +251,9 @@ export default function Town({ curve }: { curve: CatmullRomCurve3 }) {
     const byTown = new Map<string, Lot[]>(); for (const lot of lots) (byTown.get(lot.town) ?? byTown.set(lot.town, []).get(lot.town)!).push(lot);
     let seed = 17; for (const [, list] of byTown) for (const m of buildTown(list, seed++ * 7919, height)) g.add(m);
     { const along = streetLots(curve); if (along.length) for (const m of buildTown(along, 4242, height)) g.add(m); } // (the side streets')
+    // their walls are solid (lib/solids): driving off the road or walking about, you go round them
+    addRings(curve, [...lots, ...streetLots(curve)].map((l) => l.ring));
+    if (road === "churam") addCircles(curve, townPlan(curve).slice(0, PLAN.length).flatMap((b) => [b.at.x, b.at.z, b.w * 0.5]));
     for (const b of townPlan(curve).slice(0, road === "churam" ? PLAN.length : 0)) { // Lakkidi's few, each its own
       const obj = b.kind === "temple" ? temple(b.w) : b.kind === "shed" ? shed(b.w) : b.kind === "teal" ? teal(b.w) : building(r, b.w, b.kind === "shop", b.floors);
       obj.position.set(b.at.x, b.y, b.at.z);

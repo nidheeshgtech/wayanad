@@ -52,6 +52,7 @@ import Checkpost from "./Checkpost";
 import type { Tier } from "@/hooks/useCapability";
 import PlayerCar from "../drive/PlayerCar";
 import OnFoot from "@/components/drive/OnFoot";
+import Reactions from "@/components/drive/Reactions";
 import ParkedCar from "@/components/drive/ParkedCar";
 import DriveFx from "../drive/DriveFx";
 import RearMirror from "../drive/RearMirror";
@@ -240,7 +241,8 @@ function World({ small, weak, mode }: { small: boolean; weak: boolean; mode: "st
       {mode === "drive" && <Fireworks />}
       {mode === "drive" && <Animals curve={curve} forest={forest?.curve ?? null} />}
       {mode === "drive" && <Suspense fallback={null}><PlayerCar key={`${choice.car}:${choice.colour}:${choice.paintHex ?? ""}:${choice.passenger ?? ""}`} curve={curve} forest={forest?.curve ?? null} choice={choice} /></Suspense>}
-      {mode === "drive" && <OnFoot curve={curve} driver={choice.driver} />}
+      {mode === "drive" && <OnFoot curve={curve} forest={forest?.curve ?? null} driver={choice.driver} />}
+      {mode === "drive" && <Reactions churam={curve} forest={forest?.curve ?? null} />}
       {mode === "drive" && stage.film && <Suspense fallback={null}><FilmCar id={stage.film} /></Suspense>}
       {mode === "drive" && borrowed && <Suspense fallback={null}><ParkedCar choice={own} /></Suspense>}
       {mode === "drive" && <Coins curve={curve} />}

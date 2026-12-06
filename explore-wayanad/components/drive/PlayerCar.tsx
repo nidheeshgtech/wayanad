@@ -2,7 +2,7 @@
 import { use, useEffect, useMemo, useRef, useState } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import {
-  AdditiveBlending, Box3, BufferAttribute, BufferGeometry, CanvasTexture, CapsuleGeometry, CatmullRomCurve3, Color, Group, Material, Matrix4, Mesh, MeshStandardMaterial,
+  AdditiveBlending, Box3, BufferAttribute, BufferGeometry, CanvasTexture, CapsuleGeometry, CatmullRomCurve3, Color, Group, Material, MathUtils, Matrix4, Mesh, MeshStandardMaterial,
   Object3D, PlaneGeometry, Quaternion, Raycaster, SphereGeometry, SpotLight, Sprite, SpriteMaterial, SRGBColorSpace, Vector3, type PerspectiveCamera,
 } from "three";
 import { CAR, game, setVehicle, type View } from "@/lib/game";
@@ -15,7 +15,9 @@ import { stationRoom, town } from "@/lib/townLife";
 import { collidePlayer, trafficControl } from "@/lib/traffic";
 import { collidePeople } from "@/components/scene/Pedestrians";
 import { loadVehicle, mergeInto } from "@/lib/vehicleAssets";
-import { forestRoad, height, roadShapeAt, shoulderDrop } from "@/lib/terrain";
+import { forestRoad, height, roadShapeAt, SECTION, shoulderDrop } from "@/lib/terrain";
+import { splitStill, trueAxle } from "@/lib/wheelStill";
+import { offRoadInfo } from "@/lib/offroad";
 import { scrollState } from "@/lib/scrollState";
 import { driveT, driveT2, driveT7, driveT8, FOREST_ROUTE } from "@/lib/drive";
 import { weather } from "@/lib/weather";
@@ -29,7 +31,7 @@ import { blurDisc, blurFor, blurMaterial, RIM_INSET } from "@/lib/wheelBlur";
 import { carOf, colourOf, type Choice, type Plate } from "@/data/cars";
 import { driverOf, personHeight } from "@/data/drivers";
 import { hideStandIn, loadCast, makeActor, poseSeat, seat, type Actor, type Seat } from "@/lib/people";
-import { hit, impact } from "@/lib/impact";
+import { hit, impact, noteCrash } from "@/lib/impact";
 import { announce, crash, drive as scoreDrive, scrape as scoreScrape, score } from "@/lib/score";
 import { frameTimed } from "@/lib/perf";
 import { mirror } from "@/lib/mirror";
@@ -155,8 +157,9 @@ export default function PlayerCar({ curve, forest, choice }: { curve: CatmullRom
   const camera = useThree((s) => s.camera);
   const roads = useMemo<RoadInfo[]>(() => [
     // (opening at the side streets' mouths and the petrol pumps' forecourts: lib/streets, lib/townLife)
-    { curve, length: curve.getLength(), widen: (t: number) => roadShapeAt(t).widen, room: (s: number, side: number) => Math.max(mainRoom(curve, s, side), stationRoom(s, side)) },
-    ...(forest ? [{ curve: forest, length: forest.getLength(), widen: () => 0, room: (s: number, side: number) => Math.max(mainRoom(forest, s, side), stationRoom(s, side, "forest")) }] : []),
+    // (and open ground beside it, to drive out onto: the plateau past the churam, all along the forest road — lib/offroad)
+    { curve, length: curve.getLength(), widen: (t: number) => roadShapeAt(t).widen, room: (s: number, side: number) => Math.max(mainRoom(curve, s, side), stationRoom(s, side)), ...offRoadInfo(curve, "plateau") },
+    ...(forest ? [{ curve: forest, length: forest.getLength(), widen: () => 0, room: (s: number, side: number) => Math.max(mainRoom(forest, s, side), stationRoom(s, side, "forest")), ...offRoadInfo(forest, "forest") }] : []),
   ], [curve, forest]);
   // each leg's side streets as roads (lib/streets), by game.street
   const streetRoads = useMemo(() => [streets(curve).map((st) => st.info), forest ? streets(forest).map((st) => st.info) : []], [curve, forest]);
@@ -199,6 +202,9 @@ export default function PlayerCar({ curve, forest, choice }: { curve: CatmullRom
       stat = [...stat.filter((m) => !found.replaced.has(m) && !inUnit(m)), ...[...found.replaced.values()].filter((m): m is Mesh => !!m)];
       units.push(...found.units);
     }
+    // (wheels cut out of a part they're baked into take the caliper and a strip of suspension with them; a model's own
+    // wheel nodes don't)
+    const cutWheels = !!car.wheels && "cut" in car.wheels;
     for (const d of units) {
       const box = new Box3().setFromObject(d), c = (d.userData.centre as Vector3 | undefined)?.clone() ?? box.getCenter(new Vector3());
       const r = (d.userData.radius as number | undefined) ?? box.getSize(new Vector3()).y / 2;
@@ -206,6 +212,27 @@ export default function PlayerCar({ curve, forest, choice }: { curve: CatmullRom
       root.updateMatrixWorld(true);
       const own: Mesh[] = []; d.traverse((o) => { if ((o as Mesh).isMesh) own.push(o as Mesh); });
       mergeInto(own, spinner, { byLook: true, looks });
+      // what sits in the wheel but doesn't roll (the caliper, a strip of suspension): held on the pivot, so it steers
+      // with the wheel and stays put as it turns (lib/wheelStill)
+      for (const m of spinner.children.slice() as Mesh[]) {
+        if (!m.isMesh || !cutWheels) continue;
+        const { spin, still } = splitStill(m.geometry);
+        if (!still) continue;
+        m.geometry.dispose(); m.geometry = spin;
+        const held = new Mesh(still, m.material); held.name = `${m.name}-still`; held.castShadow = m.castShadow; held.receiveShadow = m.receiveShadow; pivot.add(held);
+      }
+      // its true axle and centre (a front wheel modelled toed in or leaned wobbled as it rolled about x): the wheel laid
+      // straight on x, centred on its pivot; what's held still stays where it was
+      if (!car.bike) {
+        const spinning = (spinner.children as Mesh[]).filter((m) => m.isMesh), fit = trueAxle(spinning.map((m) => m.geometry));
+        if (fit && (fit.tilt > 2 || fit.centre.length() > 0.0005)) { // (past 2°, or 5 mm: below that it can't be seen, and the four stay one instanced draw)
+          const moved = fit.centre.clone().applyQuaternion(fit.q.clone().invert());
+          for (const m of spinning) { m.geometry.applyQuaternion(fit.q); m.geometry.translate(-fit.centre.x, -fit.centre.y, -fit.centre.z); }
+          for (const h of pivot.children) if ((h as Mesh).isMesh && h.name.endsWith("-still")) (h as Mesh).geometry.translate(-moved.x, -moved.y, -moved.z);
+          pivot.position.add(moved);
+          if (process.env.NODE_ENV !== "production") console.info(`[wheels] ${car.id} wheel at z ${c.z.toFixed(3)}: straightened ${fit.tilt.toFixed(2)}°, centre moved ${(moved.length() * 1000).toFixed(2)} mm·10`);
+        }
+      }
       wheels.push({ pivot, spinner, front: c.z > 0, roll: r > 0.012 && r < 0.08 ? 0.033 / r : 1 });
       // the blur disc on its outer face (it steers with the wheel, and needn't turn: it's round)
       if (!car.bike && Math.abs(c.x) > 0.01) { const side = Math.sign(c.x), disc = blurDisc(r, blur); disc.position.x = (side > 0 ? box.max.x : box.min.x) - side * r * RIM_INSET - c.x; /* (its real outer face: the pivot isn't always the wheel's middle) */ disc.rotation.y = side * Math.PI / 2; disc.visible = true; pivot.add(disc); } // (shown by its material: rig.blur.visible)
@@ -415,7 +442,7 @@ export default function PlayerCar({ curve, forest, choice }: { curve: CatmullRom
         const T = touching.current;
         if (knock > 0) {
           if (knock > T.peak + 0.12) {
-            hit(knock); if (T.peak === 0 && knock > 0.15) crash(); T.peak = knock;
+            hit(knock); if (T.peak === 0 && knock > 0.15) crash(); if (knock > 0.3) noteCrash(game.s, game.leg); T.peak = knock;
             // the dent: the front if you were going forward into it, else the back
             dent(new Vector3((Math.random() - 0.5) * rig.dims.x * 0.6, rig.dims.y * (0.35 + Math.random() * 0.2), (speedBefore >= 0 ? 1 : -1) * rig.dims.z * 0.5), knock);
           }
@@ -491,6 +518,15 @@ export default function PlayerCar({ curve, forest, choice }: { curve: CatmullRom
     // (a bike runs on one line: it just drops onto the gravel, no tilting as if outer wheels had gone over the edge)
     if (car.bike) { const drop = shoulderDrop(d); if (drop > 0) root.position.y -= drop; }
     else if (outer > 0) { root.position.y -= (inner + outer) / 2; root.rotateZ(Math.sign(lat) * Math.atan((outer - inner) / (2 * track))); }
+    // out past the shoulder, on open ground (lib/offroad): on the ground under its wheels, pitched and leaning with it
+    if (!onSt && R.open && d + track > SECTION.shoulder - 0.04) {
+      const k = MathUtils.smoothstep(d, SECTION.shoulder - 0.06, SECTION.shoulder + 0.12), reach = CAR.halfL * 0.7, o = root.position;
+      const at = (f: number, r: number) => height(o.x + fwd.x * reach * f + right.x * track * r, o.z + fwd.z * reach * f + right.z * track * r);
+      const hf = (at(1, 1) + at(1, -1)) / 2, hb = (at(-1, 1) + at(-1, -1)) / 2, hr = (at(1, 1) + at(-1, 1)) / 2, hl = (at(1, -1) + at(-1, -1)) / 2;
+      o.y += ((hf + hb) / 2 + 0.002 - o.y) * k;
+      const roadPitch = Math.atan2(rise, 0.4), groundPitch = Math.atan2(hf - hb, 2 * reach);
+      root.rotateX(-(groundPitch - roadPitch) * k); root.rotateZ(Math.atan((hr - hl) / (2 * track)) * k);
+    }
 
     // springs: the body dips under braking, squats when pulling away, leans out of bends
     if (!game.paused) {
@@ -512,6 +548,7 @@ export default function PlayerCar({ curve, forest, choice }: { curve: CatmullRom
     // that would strobe (stand still or turn backwards to the eye), so the motion blur fades in over them with the spin
     // (lib/wheelBlur) — they used to be held to a slow clean spin, and looked lazy at speed
     const dW = game.wheel - spun.current; spun.current = game.wheel;
+    if (process.env.NODE_ENV !== "production") (globalThis as { __playerWheels?: unknown }).__playerWheels = { wheels, instanced: !!rig.wheelSet, car: car.id, dW, wheel: game.wheel };
     let fastest = 0;
     for (const w of wheels) {
       const step = dW * (w.roll ?? 1);

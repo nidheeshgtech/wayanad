@@ -36,11 +36,22 @@ export type Vehicle = { id: number; kind: number; direction: 1 | -1; distance: n
   skid?: number; skidLat?: number; slide?: number; slideYaw?: number;
   /** a car, bus or lorry hit hard by the player: seconds left stopped (hazards blinking), seconds since the hit, how hard
    * (0–1) and which way its tail was knocked (Traffic draws the jolt: a wobble that settles, a hop) */
-  jolt?: number; joltT?: number; joltKick?: number; joltSide?: 1 | -1;
+  jolt?: number; joltT?: number; joltKick?: number; joltSide?: 1 | -1; shove?: number;
   /** an ambulance is coming: seconds left pulled over to its edge and slowed (advanceTraffic) */
   aside?: number;
   /** a bus at a stop (lib/townLife busStops): seconds left standing at its edge, doors open */
-  dwell?: number };
+  dwell?: number;
+  /** going round something stopped in its lane (OVERTAKE): how far it has moved out across the centre line (units),
+   * where the thing it's passing stands (`around`, along the road; undefined when it isn't passing), and how long it
+   * has sat stopped behind it (`stuck`, s) */
+  out?: number; around?: number; aroundLen?: number; stuck?: number };
+/** Round something stopped in the lane — your car left in the road, a vehicle shaken by a crash: after a few seconds
+ * stuck behind it (`wait`, more for buses and lorries), and only where it's safe — the road ahead turning less than
+ * `maxBend` over `straight` units, no oncoming vehicle within `look` units (≈ 90 m), nobody else already out — a vehicle
+ * pulls out across the centre line (`cross` units at `rate` units/s), goes by at a crawl-to-moderate pace and moves back
+ * in `clear` units past it. Oncoming traffic brakes for anyone out in its lane; if something comes before it's alongside,
+ * it gives up and pulls back in. */
+export const OVERTAKE = { wait: 2.6, waitBig: 4.5, cross: 0.36, rate: 0.32, maxBend: 0.32, straight: 4, look: 9, clear: 0.45, pace: 0.55 };
 /** Hit harder than this (closing speed, units/s ≈ 11 km/h) a car, bus or lorry jolts and stops this long. */
 export const JOLT = { min: 0.3, stop: 3.2 };
 /** Two-wheelers fall over when you hit them (the rest are solid and just stop you). */
@@ -68,7 +79,7 @@ export function lanePoint(curve: CatmullRomCurve3, distance: number, direction: 
  * stay on the asphalt and shoulder (Traffic hides any vehicle whose corners leave it). */
 export function edgeRoom(kind: number) { return Math.max(0, Math.min(DRIVE.edge, .37 - .2 - VEHICLES[kind].width / 2)); }
 export function vehiclePose(curve: CatmullRomCurve3, v: Vehicle, widen: (t: number) => number) {
-  const spec = VEHICLES[v.kind], halfAxle = spec.length * .31, edge = (v.shift ?? 0) * edgeRoom(v.kind) + (v.slide ?? 0) * v.direction;
+  const spec = VEHICLES[v.kind], halfAxle = spec.length * .31, edge = (v.shift ?? 0) * edgeRoom(v.kind) + (v.slide ?? 0) * v.direction - (v.out ?? 0);
   const front = lanePoint(curve, v.distance + halfAxle * v.direction, v.direction, widen, undefined, edge);
   const rear = lanePoint(curve, v.distance - halfAxle * v.direction, v.direction, widen, undefined, edge);
   const forward = front.clone().sub(rear).normalize(), right = up.clone().cross(forward).normalize();
@@ -94,7 +105,10 @@ export function createFleet(length: number, density: (d: number) => number = () 
  * `speed`: its speed along the road (+ = up it), so traffic behind a car reversing toward it backs away. */
 /** `keep`: the gap to stop short of it (units) instead of the usual following distance — a person standing in the
  * road is pulled up to a couple of metres short of, so they can step to the door. */
-export type Obstacle = { distance: number; length: number; lanes: (1 | -1)[]; speed?: number; keep?: number };
+export type Obstacle = { distance: number; length: number; lanes: (1 | -1)[]; speed?: number; keep?: number;
+  /** where it stands across the road (units left of the centre line) and its half-width: a vehicle whose own line
+   * clears it (one gone out round it, or it's well over on the shoulder) isn't held up by it */
+  lat?: number; halfW?: number };
 /** Fastest a vehicle backs away from something reversing into it (units/s; the player's reverse is CAR.reverse 0.45). */
 const BACK_AWAY = .6;
 /** How hard traffic brakes, and how quickly it gets going in reverse (units/s²: 1 ≈ 1 g). Speeds change at these rates,
@@ -119,8 +133,11 @@ export function advanceTraffic(fleet: Vehicle[], curve: CatmullRomCurve3, dt: nu
     const gap = (v.distance - a.distance) * a.direction;
     if (v.direction === a.direction ? gap > 0 && gap < 3.5 : Math.abs(gap) < 2.5) v.aside = 1.2;
   }
+  // out round something: the oncoming traffic brakes for them (below), and only one goes at a time each way
+  const outs = fleet.filter(v => (v.out ?? 0) > .06);
   const moves = fleet.map(v => {
     if (driven?.has(v.id)) return { speed: v.speed, move: 0 }; // (a police chaser: lib/chase drives it)
+    overtake(v, fleet, outs, obstacles, ahead.get(v) ?? [], bends, stops, widen, length, dt);
     // a knocked-over bike lies where it fell; once it's back up (Traffic eases it upright) the rider sets off again
     // (over in ~0.4 s, picked up again in ~1.2 s)
     if (v.fall !== undefined) v.fall = (v.down ?? 0) > 0 ? Math.min(1, v.fall + dt / .4) : Math.max(0, v.fall - dt / 1.2);
@@ -142,7 +159,12 @@ export function advanceTraffic(fleet: Vehicle[], curve: CatmullRomCurve3, dt: nu
     // picked up and ridden back into its lane, straightened
     if (v.slide) { const k = Math.exp(-dt / .9); v.slide = Math.abs(v.slide) < 1e-3 ? 0 : v.slide * k; v.slideYaw = (v.slideYaw ?? 0) * k; }
     if (v.joltT !== undefined) v.joltT += dt;
-    if ((v.jolt ?? 0) > 0) { v.jolt = Math.max(0, v.jolt! - dt); return { speed: 0, move: 0 }; } // shaken: stopped a moment
+    if ((v.jolt ?? 0) > 0) {
+      v.jolt = Math.max(0, v.jolt! - dt);
+      // shoved by the hit: it rolls on a little, braking (its driver's foot down), then stands, hazards on
+      if (v.shove) { const m = v.shove * dt; v.shove *= Math.exp(-dt * 3.5); if (Math.abs(v.shove) < .01) v.shove = 0; return { speed: 0, move: m * v.direction }; }
+      return { speed: 0, move: 0 };
+    } // shaken: stopped a moment
     if ((v.fall ?? 0) > 0) return { speed: 0, move: 0 };
     const spec = VEHICLES[v.kind], bend = bendAt(bends, v.distance);
     // pulled over for an ambulance: ease to the edge (where there's room), crawl; then ease back out
@@ -159,7 +181,7 @@ export function advanceTraffic(fleet: Vehicle[], curve: CatmullRomCurve3, dt: nu
     // a bus at its stop: in to its edge, stopped, then off again
     const dwell = (v.dwell ?? 0) > 0;
     if (v.dwell !== undefined) { v.dwell -= dt; if (dwell && edgeRoom(v.kind) > 0) v.shift = Math.min(1, (v.shift ?? 0) + dt * 1.2); if (v.dwell <= 0) v.dwell = undefined; }
-    const cap = dwell ? 0 : aside ? .2 : v.mode === 'yield' ? DRIVE.yieldPace : v.mode === 'caution' ? DRIVE.cautionPace : 1;
+    const cap = dwell ? 0 : aside ? .2 : v.mode === 'yield' ? DRIVE.yieldPace : v.mode === 'caution' ? DRIVE.cautionPace : v.around !== undefined ? OVERTAKE.pace : 1;
     let desired = Math.min(spec.speed * pace(v.id) * cap, .23 / Math.max(.3, bend)) * (1 - .22 * rain);
     const safe = .65 + Math.max(0, v.speed) * (2 + rain * 2);
     let room = stops.get(v.id) ?? Infinity;
@@ -173,9 +195,16 @@ export function advanceTraffic(fleet: Vehicle[], curve: CatmullRomCurve3, dt: nu
       room = Math.min(room, clearance - safe);
       if (other.speed < 0 && clearance - safe < 0) back = Math.max(back, -other.speed);
     }
+    // anyone coming the other way out in this lane, round something on their side: stop short of them
+    for (const o of outs) if (o.direction !== v.direction && (o.out ?? 0) > .14) {
+      const gap = (o.distance - v.distance) * v.direction;
+      if (gap > 0 && gap < 12) room = Math.min(room, gap - (spec.length + VEHICLES[o.kind].length) / 2 - .5);
+    }
+    const myLat = vehicleLat(v, widen, length);
     for (const o of obstacles) if (o.lanes.includes(v.direction)) {
       const gap = (o.distance - v.distance) * v.direction;
       if (gap <= 0) continue;
+      if (o.lat !== undefined && Math.abs(myLat - o.lat) > spec.width / 2 + (o.halfW ?? 0) + .015) continue; // (clear of it across the road)
       const r = gap - (spec.length + o.length) / 2 - (o.keep ?? safe), toward = -(o.speed ?? 0) * v.direction;
       room = Math.min(room, r);
       // only a car reversing into it (you, backing down the road onto the queue behind you) makes it back away; an
@@ -197,6 +226,49 @@ export function advanceTraffic(fleet: Vehicle[], curve: CatmullRomCurve3, dt: nu
 }
 
 const pace = (id: number) => { const x = Math.sin(id * 12.9898) * 43758.5453; return .9 + .2 * (x - Math.floor(x)); };
+
+/** Going round something stopped in the lane (OVERTAKE): decides when to go, eases it out and back in. */
+function overtake(v: Vehicle, fleet: Vehicle[], outs: Vehicle[], obstacles: Obstacle[], ahead: Vehicle[], bends: Float32Array, stops: Map<number, number>,
+  widen: (t: number) => number, length: number, dt: number) {
+  const spec = VEHICLES[v.kind], d = v.direction, half = spec.length / 2;
+  if ((v.jolt ?? 0) > 0 || (v.down ?? 0) > 0 || v.kind === AMBULANCE) { v.stuck = 0; return; }
+  // the nearest thing stopped in its lane just ahead: an obstacle (your car, you, your parked car) or a vehicle stopped
+  // shaken by a crash
+  let block: { at: number; len: number; gap: number } | null = null;
+  for (const o of obstacles) {
+    if (!o.lanes.includes(d) || o.lanes.includes(-d as 1 | -1) || Math.abs(o.speed ?? 0) > .03) continue; // (one across both lanes can't be passed)
+    const gap = (o.distance - v.distance) * d - (half + o.length / 2);
+    if (gap > -half && gap < 1.4 && (!block || gap < block.gap)) block = { at: o.distance, len: o.length, gap };
+  }
+  const front = ahead[0];
+  if (front) {
+    const gap = (front.distance - v.distance) * d - (half + VEHICLES[front.kind].length / 2);
+    if (gap > -half && gap < 1.4 && (!block || gap < block.gap)) block = (front.jolt ?? 0) > 0.4 || ((front.down ?? 0) > 0) ? { at: front.distance, len: VEHICLES[front.kind].length, gap } : null;
+  }
+  if (v.around === undefined) {
+    v.out = Math.max(0, (v.out ?? 0) - OVERTAKE.rate * dt); // (back in its lane)
+    if (!block || v.speed > .05) { v.stuck = 0; return; }
+    v.stuck = (v.stuck ?? 0) + dt;
+    const big = /bus|lorry|ksrtc|truck/.test(spec.name);
+    if (v.stuck < (big ? OVERTAKE.waitBig : OVERTAKE.wait) + (v.id % 5) * .4) return;
+    if (!clearToPass(v, fleet, outs, bends, stops, length)) return;
+    v.around = block.at; v.aroundLen = block.len; v.stuck = 0;
+    return;
+  }
+  // out and going by: back in once clear of it; give up while still behind it if something's coming
+  const past = (v.distance - v.around) * d, need = (v.aroundLen ?? .4) / 2 + half + OVERTAKE.clear;
+  const coming = fleet.some(u => u.direction !== d && (u.distance - v.distance) * d > -.5 && (u.distance - v.distance) * d < 3.5);
+  if (past > need || (coming && past < -(v.aroundLen ?? .4) / 2 - half * .5)) { v.around = undefined; v.aroundLen = undefined; return; }
+  v.out = Math.min(OVERTAKE.cross + Math.max(0, widen(Math.min(1, v.distance / length))) * .5, (v.out ?? 0) + OVERTAKE.rate * dt);
+}
+/** Is the way round clear: fairly straight ahead, not a one-at-a-time bend, nobody coming, nobody else already out? */
+function clearToPass(v: Vehicle, fleet: Vehicle[], outs: Vehicle[], bends: Float32Array, stops: Map<number, number>, length: number) {
+  const d = v.direction;
+  if (stops.has(v.id)) return false;
+  for (let k = 0; k <= OVERTAKE.straight; k += .5) { const at = v.distance + d * k; if (at < 2 || at > length - 2 || bendAt(bends, at) > OVERTAKE.maxBend) return false; }
+  if (outs.some(o => o !== v && Math.abs(o.distance - v.distance) < 6)) return false;
+  return !fleet.some(u => u.direction !== d && (u.distance - v.distance) * d > -1 && (u.distance - v.distance) * d < OVERTAKE.look);
+}
 
 /** Driving up the road with the viewer (units of 10 m, seconds). */
 export const DRIVE = {
@@ -297,7 +369,7 @@ export function sideContact(p: Player, dLat: number, side: number, endOn: number
 export const playerLanes = (p: Player): (1 | -1)[] => [...(p.lat + p.halfW > 0.02 ? [1 as const] : []), ...(p.lat - p.halfW < -0.02 ? [-1 as const] : [])];
 /** A vehicle's centre, units left of the road's centre line (oncoming traffic: negative). */
 export const vehicleLat = (v: Vehicle, widen: (t: number) => number, length: number) =>
-  v.direction * ((.4 + widen(Math.min(1, Math.max(0, v.distance / length)))) * .5 + (v.shift ?? 0) * edgeRoom(v.kind)) + (v.slide ?? 0);
+  v.direction * ((.4 + widen(Math.min(1, Math.max(0, v.distance / length)))) * .5 + (v.shift ?? 0) * edgeRoom(v.kind) - (v.out ?? 0)) + (v.slide ?? 0);
 
 /**
  * Traffic and the player's bus (drive mode). Same states as with the viewer's seat, but the bus is real:
@@ -389,7 +461,9 @@ export function collidePlayer(fleet: Vehicle[], curve: CatmullRomCurve3, widen: 
     knock = Math.max(knock, k); over(k);
     // a car, bus or lorry hit hard: knocked askew, it stops a moment with its hazards on (and a horn: Traffic)
     if (!isTwoWheeler(v.kind) && k > JOLT.min && !((v.jolt ?? 0) > 0)) {
-      Object.assign(v, { jolt: JOLT.stop, joltT: 0, joltKick: k, joltSide: (dLat >= 0 ? -1 : 1) * (g > 0 ? 1 : -1), speed: 0, mode: 'cruise', shift: 0 });
+      Object.assign(v, { jolt: JOLT.stop, joltT: 0, joltKick: k, joltSide: (dLat >= 0 ? -1 : 1) * (g > 0 ? 1 : -1), speed: 0, mode: 'cruise', shift: 0,
+        // shoved on by the hit (a light car further than a bus), along the road the way you were going
+        shove: Math.sign(p.speed - theirs) * Math.min(.9, k * .7 * Math.min(1.6, .2 / Math.max(.12, spec.width))) });
     }
     // nose to tail with it: you can't go through, but with the wheel turned you can creep on (up to ~9 km/h with full
     // lock) so the nose swings out and you pull round it; without steering you're held at its speed, as before
@@ -448,5 +522,5 @@ export function reservePassingZones(fleet: Vehicle[], zones: PassingZone[]) {
 export const TRAFFIC_PAINTS = [0xffffff, 0xffffff, 0xffffff, 0xd2d6d8, 0xd2d6d8, 0xc93a32, 0x3f66b0, 0x7a2430, 0x3f7a52, 0xd8c79a, 0xe7c34a];
 export const paintOf = (v: Vehicle) => `#${TRAFFIC_PAINTS[(v.id * 7 + v.kind) % TRAFFIC_PAINTS.length].toString(16).padStart(6, "0")}`;
 /** How far left of the centre line a vehicle drives (its lane, eased toward its edge by `shift`), as lanePoint has it. */
-export const laneLat = (v: Vehicle, widen: number) => v.direction * ((0.4 + widen) * 0.5 + (v.shift ?? 0) * edgeRoom(v.kind));
+export const laneLat = (v: Vehicle, widen: number) => v.direction * ((0.4 + widen) * 0.5 + (v.shift ?? 0) * edgeRoom(v.kind) - (v.out ?? 0));
 

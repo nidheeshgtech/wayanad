@@ -367,7 +367,7 @@ export default function DriveHud() {
       // the tea stall below Lakkidi: a word as you come up to it, until you've had your tea this climb
       const toStall = game.stall - game.s, teaDue = game.stall > 0 && game.teaRun !== score.run && game.phase === "drive";
       const teaNote = !teaDue ? "" : Math.abs(toStall) < 0.45 ? (Math.abs(game.speed) < 0.03 ? "☕ Ordering a chaya…" : "☕ Stop here for a chai break") : toStall > 0 && toStall < 10 ? `☕ Tea stall in ${Math.round(toStall * 10)} m — stop for a chai break` : "";
-      if (note.current) note.current.textContent = game.scrape > 0.05 ? "Scraping the barrier" : game.bump > 0.25 ? "Bump" : teaNote || checkNote() || forestNote() || townNote() || liveNote(game.leg === 0 && game.s < game.finishS) || skyNote();
+      if (note.current) note.current.textContent = game.scrape > 0.05 ? (Math.abs(game.lat) > 0.7 && game.street < 0 ? "Stopped against a tree" : "Scraping the barrier") : game.bump > 0.25 ? "Bump" : teaNote || checkNote() || forestNote() || townNote() || liveNote(game.leg === 0 && game.s < game.finishS) || skyNote();
       // the tea itself, for a few seconds after it's served
       const served = game.tea > 0 && performance.now() - game.tea < 4500;
       if (tea.current) tea.current.toggleAttribute("data-on", served);
