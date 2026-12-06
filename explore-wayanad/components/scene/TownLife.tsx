@@ -17,6 +17,7 @@ import { VEHICLES } from "@/lib/traffic";
 import { personHeight, type PersonId } from "@/data/drivers";
 import { loadCast, makeActor, settleHands, type Actor, type Move } from "@/lib/people";
 import { whenReady } from "@/lib/loading";
+import { addRings } from "@/lib/solids";
 import { quality } from "@/lib/quality";
 import { bake } from "./stopKit";
 import { xmasStall } from "./christmasKit";
@@ -335,7 +336,7 @@ export default function TownLife({ curve, small, xmas = false }: { curve: Catmul
     for (const x of [-0.25, 0.0, 0.25]) parked.push({ kind: "auto-real", pos: local(autos, x, 0.004, 0.25), yaw: autos.rotation.y + Math.PI + 0.5 });
     slab(autos, 0.9, 0.5, 0, 0x5f5c57); autos.children.forEach((c) => c.updateMatrixWorld(true)); root.add(autos);
     spots.push({ id: "auto", pos: local(autos, 0.38, 0.006, 0.18), yaw: autos.rotation.y + Math.PI, move: "talk" });
-    spots.push({ id: "auto", pos: local(autos, -0.4, 0.006, 0.22), yaw: autos.rotation.y + Math.PI + 0.6, move: "drink" });
+    spots.push({ id: "auto", pos: local(autos, -0.4, 0.006, 0.22), yaw: autos.rotation.y + Math.PI + 0.6, move: "phone" });
     const pod = new Group(); put(pod, K.police.s, -1, SECTION.half + 0.12); pod.add(bake(podium())); root.add(pod); pod.updateMatrixWorld(true);
     spots.push({ id: "guard", pos: local(pod, 0, 0.04, 0), yaw: pod.rotation.y + Math.PI + 0.6, move: "talk", small: true });
     K.carts.forEach((c, i) => {
@@ -454,6 +455,20 @@ export default function TownLife({ curve, small, xmas = false }: { curve: Catmul
       // (the lights strung over the street and its star lanterns: components/scene/ChristmasBathery)
       if (bulbs.length) xm.add(new Mesh(mergeGeometries(bulbs), M(0x222222, { glow: gold })));
     }
+    if (process.env.NODE_ENV !== "production") ((globalThis as { __townParked?: Record<string, unknown> }).__townParked ??= {})[road] = parked.map((p) => {
+      // (dev: where along and across the road it is, for tests)
+      let bs = 0, bd = Infinity; const q = new Vector3(), tn = new Vector3();
+      for (let i = 0; i <= 4000; i++) { curve.getPointAt(i / 4000, q); const d = (q.x - p.pos.x) ** 2 + (q.z - p.pos.z) ** 2; if (d < bd) { bd = d; bs = i / 4000; } }
+      curve.getPointAt(bs, q); curve.getTangentAt(bs, tn).setY(0).normalize();
+      return { kind: p.kind, x: p.pos.x, z: p.pos.z, yaw: p.yaw, s: bs * L, lat: (p.pos.x - q.x) * tn.z - (p.pos.z - q.z) * tn.x };
+    });
+    // the parked buses and autos are solid: you walk round them (components/drive/OnFoot) and can't drive through them
+    // off the road (lib/offroad) — their footprints, a little inside the body (lib/solids)
+    addRings(curve, parked.flatMap((p) => {
+      const spec = VEHICLES.find((v) => v.name === p.kind); if (!spec) return [];
+      const hw = spec.width * 0.45, hl = spec.length * 0.47, fx = Math.sin(p.yaw), fz = Math.cos(p.yaw), rx = fz, rz = -fx;
+      return [[[1, 1], [1, -1], [-1, -1], [-1, 1]].map(([a, b]) => ({ x: p.pos.x + fx * hl * a + rx * hw * b, z: p.pos.z + fz * hl * a + rz * hw * b }))];
+    }));
     return { root, lights, heads, bays, spots, parked, market, stallBay, road };
   }, [curve, xmas]);
 

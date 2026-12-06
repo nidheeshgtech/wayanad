@@ -8,7 +8,7 @@
  *    all the people share the same rig (bone names), so a clip made on one plays on any. Only rotations are kept, and the
  *    hips' height is carried across in proportion, so a short person doesn't float or sink in someone else's walk.
  */
-import { AnimationClip, AnimationMixer, Box3, Group, Matrix4, Quaternion, QuaternionKeyframeTrack, Raycaster, Vector3, VectorKeyframeTrack, type AnimationAction, type Bone, type KeyframeTrack, type Mesh, type Object3D, type SkinnedMesh, type Sphere } from "three";
+import { AnimationClip, AnimationMixer, Box3, CylinderGeometry, Group, Mesh as MeshObj, MeshStandardMaterial, Matrix4, Quaternion, QuaternionKeyframeTrack, Raycaster, Vector3, VectorKeyframeTrack, type AnimationAction, type Bone, type KeyframeTrack, type Mesh, type Object3D, type SkinnedMesh, type Sphere } from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 import { clone } from "three/addons/utils/SkeletonUtils.js";
@@ -141,7 +141,7 @@ const paces = new WeakMap<Object3D, Map<string, number>>();
 const fits = new WeakMap<Object3D, { yaw: number; box: Box3; spheres: Sphere[] }>();
 /** A hand as modelled, in its bone's own frame: `dir` wrist → middle of the hand (where the fingers point), `palm` the
  * palm's side (flat across the hand), and the bone's rest rotation. */
-export type HandShape = { dir: Vector3; palm: Vector3; rest: Quaternion };
+export type HandShape = { dir: Vector3; palm: Vector3; rest: Quaternion; /** wrist to the middle of the hand, bone units */ reach: number };
 const shapes = new WeakMap<Object3D, Map<string, HandShape | null>>();
 /**
  * Measure a hand from the skin it moves: every vertex mostly on the hand bone, taken into that bone's frame. Their
@@ -185,7 +185,7 @@ function handShape(src: Object3D, body: Object3D, bones: Map<string, Object3D>, 
       hand.updateWorldMatrix(true, false);
       const H = hand.getWorldPosition(new Vector3()), want = hipsAt.clone().sub(H).setY(0).normalize().add(new Vector3(0, -1, 0)).normalize();
       if (palm.clone().applyQuaternion(hand.getWorldQuaternion(new Quaternion())).dot(want) < 0) palm.negate();
-      out = { dir, palm, rest: hand.quaternion.clone() };
+      out = { dir, palm, rest: hand.quaternion.clone(), reach: c.length() };
     }
   }
   bySrc.set(side, out);
@@ -265,9 +265,13 @@ export function makeActor(id: PersonId, src: { scene: Object3D; clips: Animation
     if (made) fitted.set(move, made);
     return made;
   };
-  let current: AnimationAction | null = null;
+  let current: AnimationAction | null = null, glass: MeshObj | null = null;
   const play = (move: Move, fade = 0.25) => {
     const clip = clipFor(move); if (!clip) return null;
+    // tea: the drinking moves raise the left hand to the mouth — with a glass of chai in it (TEA), not an empty hand
+    const drinking = move === "drink" || move === "sitdrink";
+    if (drinking && !glass) glass = teaGlass(bones.get("LeftHand"), palms?.left ?? null, root, height);
+    if (glass) glass.visible = drinking;
     const next = mixer.clipAction(clip);
     if (next === current) { if (!next.isRunning()) next.reset().play(); return next; } // (stopped, e.g. by stopAllAction: start again)
     next.reset().play();
@@ -305,6 +309,25 @@ export function makeActor(id: PersonId, src: { scene: Object3D; clips: Animation
 }
 
 const qa = new Quaternion(), qb = new Quaternion(), va = new Vector3(), vb = new Vector3(), vc = new Vector3(), vd = new Vector3();
+/** A glass of chai, as held: `size` of the person's height (radius, height), tea-coloured, glinting a little. */
+const TEA = { r: 0.02, h: 0.045 };
+let teaGeo: CylinderGeometry | null = null, teaMat: MeshStandardMaterial | null = null;
+/** The glass in `hand` (its bone), in the palm: the middle of the hand, out a glass's radius on the palm's side, upright
+ * across the hand (square to the fingers and the palm). Sized to the person (`height`, in `root`'s units). */
+function teaGlass(hand: Object3D | undefined, shape: HandShape | null, root: Object3D, height: number) {
+  if (!hand || !shape) return null;
+  teaGeo ??= new CylinderGeometry(1, 0.82, 1, 10); teaMat ??= new MeshStandardMaterial({ color: 0xb98652, roughness: 0.25, metalness: 0 });
+  const g = new MeshObj(teaGeo, teaMat); g.name = "tea-glass"; g.castShadow = false;
+  root.updateMatrixWorld(true);
+  const ws = hand.getWorldScale(new Vector3()).x / (root.getWorldScale(new Vector3()).x || 1) || 1; // (bone units per root unit)
+  const r = (TEA.r * height) / ws, h = (TEA.h * height) / ws;
+  g.scale.set(r, h, r);
+  g.position.copy(shape.dir).multiplyScalar(shape.reach).addScaledVector(shape.palm, r * 1.1);
+  g.quaternion.setFromUnitVectors(new Vector3(0, 1, 0), new Vector3().crossVectors(shape.dir, shape.palm).normalize());
+  hand.add(g);
+  return g;
+}
+
 /** Turn `bone` (world) so the direction to its child `tip` points along `dir` (world, unit). */
 function aim(bone: Object3D, tip: Object3D, dir: Vector3) {
   bone.updateWorldMatrix(true, false); tip.updateWorldMatrix(false, false);
