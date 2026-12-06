@@ -462,6 +462,18 @@ export default function TownLife({ curve, small, xmas = false }: { curve: Catmul
       curve.getPointAt(bs, q); curve.getTangentAt(bs, tn).setY(0).normalize();
       return { kind: p.kind, x: p.pos.x, z: p.pos.z, yaw: p.yaw, s: bs * L, lat: (p.pos.x - q.x) * tn.z - (p.pos.z - q.z) * tn.x };
     });
+    // nobody stands inside a parked bus or auto (a spot set by hand beside one can land in its nose, turned as it's
+    // parked): moved out to just clear of its body, the shortest way
+    for (const sp of spots) if (!sp.cross) for (const p of parked) {
+      const spec = VEHICLES.find((v) => v.name === p.kind); if (!spec) continue;
+      const fx = Math.sin(p.yaw), fz = Math.cos(p.yaw), dx = sp.pos.x - p.pos.x, dz = sp.pos.z - p.pos.z;
+      let u = dx * fx + dz * fz, w = dx * fz - dz * fx;
+      const hl = spec.length / 2 + 0.035, hw = spec.width / 2 + 0.035, pu = hl - Math.abs(u), pw = hw - Math.abs(w);
+      if (pu <= 0 || pw <= 0) continue;
+      if (pw < pu) w = Math.sign(w || 1) * hw; else u = Math.sign(u || 1) * hl;
+      sp.pos.x = p.pos.x + u * fx + w * fz; sp.pos.z = p.pos.z + u * fz - w * fx;
+      if (process.env.NODE_ENV !== "production") console.info("[town] moved out of a parked " + p.kind + ": " + sp.id);
+    }
     // the parked buses and autos are solid: you walk round them (components/drive/OnFoot) and can't drive through them
     // off the road (lib/offroad) — their footprints, a little inside the body (lib/solids)
     addRings(curve, parked.flatMap((p) => {
