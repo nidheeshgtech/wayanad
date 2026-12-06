@@ -4,7 +4,7 @@ import { useFrame } from "@react-three/fiber";
 import { Group, Vector3, type CatmullRomCurve3, type Sprite } from "three";
 import { CAR, game } from "@/lib/game";
 import { trafficControl, VEHICLES, vehiclePose, type Vehicle } from "@/lib/traffic";
-import { driverOfVehicle, someDriver } from "@/lib/crew";
+import { driverOfVehicle, driverOut, someDriver } from "@/lib/crew";
 import { loadCast, makeActor, settleHands, type Actor } from "@/lib/people";
 import { personHeight, type PersonId } from "@/data/drivers";
 import { height, roadShapeAt } from "@/lib/terrain";
@@ -37,7 +37,7 @@ export default function Reactions({ churam, forest }: { churam: CatmullRomCurve3
   const visit = useRef<Visit | null>(null);
   const watch = useRef({ cool: 0, seen: new WeakSet<Vehicle>() });
   const T = useMemo(() => ({ a: new Vector3(), b: new Vector3() }), []);
-  useEffect(() => () => { visit.current?.actor?.mixer.stopAllAction(); holder.clear(); }, [holder]);
+  useEffect(() => () => { const V = visit.current; V?.actor?.mixer.stopAllAction(); if (V) driverOut.delete(V.v.id); holder.clear(); }, [holder]);
 
   const widenOf = (curve: CatmullRomCurve3) => (curve === churam ? (t: number) => roadShapeAt(t).widen : () => 0);
   // the ground under someone on or by the road: the asphalt where they're on it, else the land
@@ -56,6 +56,7 @@ export default function Reactions({ churam, forest }: { churam: CatmullRomCurve3
     V.actor?.mixer.stopAllAction();
     if (V.bubble) { V.bubble.material.map?.dispose(); V.bubble.material.dispose(); }
     watch.current.seen.add(V.v); holder.clear(); visit.current = null; watch.current.cool = 6;
+    driverOut.delete(V.v.id); // (back in their seat)
   };
 
   useFrame(({ scene }, dt0) => {
@@ -79,7 +80,7 @@ export default function Reactions({ churam, forest }: { churam: CatmullRomCurve3
       if (pick) start(pick.v, pick.reason, curve);
     }
     const V = visit.current;
-    if (process.env.NODE_ENV !== "production") (globalThis as { __wayanadReact?: unknown }).__wayanadReact = V ? { reason: V.reason, phase: V.phase, line: V.lines[V.line] ?? null, actor: !!V.actor, id: V.v.id } : null;
+    if (process.env.NODE_ENV !== "production") (globalThis as { __wayanadReact?: unknown }).__wayanadReact = V ? { reason: V.reason, phase: V.phase, line: V.lines[V.line] ?? null, actor: !!V.actor, id: V.v.id, seatEmpty: driverOut.has(V.v.id) } : null;
     if (!V) return;
     V.t += dt;
     // their vehicle waits for them, hazards on; nobody goes round it meanwhile
@@ -151,6 +152,7 @@ export default function Reactions({ churam, forest }: { churam: CatmullRomCurve3
       if (visit.current !== V) return;
       const a = makeActor(id, src, clips, personHeight(id) / 10); a.play("idle", 0);
       V.actor = a; holder.add(a.root);
+      driverOut.add(v.id); // (their seat empty while they're out)
     }, () => { if (visit.current === V) end(); });
   }
 

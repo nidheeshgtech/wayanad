@@ -39,6 +39,9 @@ function give(id: PersonId, a: Actor) { a.root.removeFromParent(); a.root.visibl
  * (components/drive/OnFoot → PlayerCar's passenger). */
 const drivers = new Map<number, PersonId>();
 export const driverOfVehicle = (id: number) => drivers.get(id) ?? null;
+/** Vehicles (by id) whose driver has got out — to come and have a word with you (components/drive/Reactions): their
+ * seat's empty meanwhile (Traffic hides the seated one), not the same person in two places. */
+export const driverOut = new Set<number>();
 /** Someone who'd be at the wheel, for a vehicle nobody's seen inside yet (seeded by its id). */
 export const someDriver = (id: number) => DRIVING[Math.abs(id * 7 + 3) % DRIVING.length];
 

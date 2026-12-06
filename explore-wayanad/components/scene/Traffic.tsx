@@ -31,7 +31,7 @@ import { streetBlocks } from '@/lib/streetTraffic';
 import { paintCar } from '@/lib/carModel';
 import { loadVehicle as loadParts, mergeByMaterial, mergeInto } from '@/lib/vehicleAssets';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
-import { board, crewFrame, disembark, poseCrew, type Crew } from '@/lib/crew';
+import { board, crewFrame, disembark, driverOut, poseCrew, type Crew } from '@/lib/crew';
 /** Real people up close (lib/crew): vehicles this near the camera (units) get them, up to `cap` people in all, a bus's
  * nearest `bus` seats; phones fewer and nearer. */
 // (buses from further: they're big, their windows read from further off)
@@ -410,6 +410,7 @@ export default function Traffic({ curve, small, leg = 0 }: { curve: CatmullRomCu
         o.crew = board(o.crew, o.root, v.id, o.seats, o.bike || null, BUS.test(VEHICLES[v.kind].name) ? crewing.bus : 8, VEHICLES[v.kind].length, /auto/.test(VEHICLES[v.kind].name) ? .15 : undefined); // (an auto's driver's feet stay back of its nose)
         aboard += o.crew.people.length;
         poseCrew(o.crew, o.root, dt, !!o.bike);
+        for (const p of o.crew.people) if (p.driver) p.actor.root.visible = !driverOut.has(v.id); // (out talking to you: Reactions)
       } else if (o.crew) { disembark(o.crew, o.root); o.crew = null; }
       if (o.people) o.people.visible = far2 < 14 ** 2 && !o.crew?.done; // people inside only where you could see them
       // lamps glow in mist and rain; LED route boards are lit all day, a little brighter in the murk
