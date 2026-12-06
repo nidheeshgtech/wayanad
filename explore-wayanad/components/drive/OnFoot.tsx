@@ -148,11 +148,18 @@ export default function OnFoot({ curve: churam, forest, driver }: { curve: Catmu
    * round them, not through their doors (a step that would take you further in is refused; one out is always let go). */
   const blocked = (s: number, lat: number, s0: number, lat0: number) => {
     const curve = roadOf(), L = curve.getLength(), BODY = 0.025;
-    const inside = (cs: number, clat: number, halfL: number, halfW: number, at: number, al: number) =>
-      Math.max(Math.abs(at - cs) - halfL, Math.abs(al - clat) - halfW) < BODY;
-    const deeper = (cs: number, clat: number, halfL: number, halfW: number) =>
-      inside(cs, clat, halfL, halfW, s, lat) && Math.max(Math.abs(s - cs) - halfL, Math.abs(lat - clat) - halfW) < Math.max(Math.abs(s0 - cs) - halfL, Math.abs(lat0 - clat) - halfW);
-    if (deeper(game.s, game.lat, CAR.halfL, CAR.halfW)) return true;
+    // how far outside a vehicle's box (s, lat) is: the box turned as the vehicle is (`psi`, from the road's line —
+    // your car is often left at an angle; checked against a box square to the road, you started inside it and could
+    // only walk straight out); a step is refused only if it goes further in
+    const out = (cs: number, clat: number, halfL: number, halfW: number, psi: number, at: number, al: number) => {
+      const du = at - cs, dv = al - clat, c = Math.cos(psi), sn = Math.sin(psi);
+      return Math.max(Math.abs(du * c + dv * sn) - halfL, Math.abs(dv * c - du * sn) - halfW);
+    };
+    const deeper = (cs: number, clat: number, halfL: number, halfW: number, psi = 0) => {
+      const now = out(cs, clat, halfL, halfW, psi, s, lat);
+      return now < BODY && now < out(cs, clat, halfL, halfW, psi, s0, lat0) - 1e-5;
+    };
+    if (deeper(game.s, game.lat, CAR.halfL, CAR.halfW, game.psi)) return true;
     const P = game.parked; if (P && deeper(P.s, P.lat, 0.2, 0.1)) return true;
     if (trafficControl.curve === curve) for (const v of trafficControl.fleet) {
       if (Math.abs(v.distance - s) > 0.6) continue;
@@ -282,14 +289,34 @@ export default function OnFoot({ curve: churam, forest, driver }: { curve: Catmu
     if (!stepping) F.yaw += game.input.steer * PACE.turn * dt;
     const v = go * (running ? PACE.run : PACE.walk), nx = F.x + Math.sin(F.yaw) * v * dt, nz = F.z + Math.cos(F.yaw) * v * dt;
     if (stepping) { /* moved by the steps */ } else if (v !== 0) {
-      const next = place(nx, nz, st.s);
       // not up a cut face, not over the edge, not off into the trees, not far from the vehicle
       // (on the terrace: anywhere inside its railings; off it only back toward the road — the railings hold you in)
       const was = curve === churam ? stopFloor(curve, F.x, F.z) : null;
-      const railing = !!was?.viewpoint && !next.floor && was.v > 0.12;
-      const ok = (Math.abs(next.lat) < ROAM.side || !!next.floor || roamOpen(nx, nz, next)) && next.y - st.y < ROAM.climb && st.y - next.y < ROAM.drop && Math.abs(next.s - game.s) < ROAM.along
-        && !railing && !blocked(next.s, next.lat, F.s, F.lat) && !solidAt(curve, nx, nz, 0.025);
-      if (ok) { F.x = nx; F.z = nz; st.s = next.s; st.y = next.y; st.moved += Math.abs(v) * dt; }
+      const can = (x: number, z: number) => {
+        const next = place(x, z, st.s), railing = !!was?.viewpoint && !next.floor && was.v > 0.12;
+        const ok = (Math.abs(next.lat) < ROAM.side || !!next.floor || roamOpen(x, z, next)) && next.y - st.y < ROAM.climb && st.y - next.y < ROAM.drop && Math.abs(next.s - game.s) < ROAM.along
+          && !railing && !blocked(next.s, next.lat, F.s, F.lat) && !solidAt(curve, x, z, 0.025);
+        return ok ? next : null;
+      };
+      let mx = nx, mz = nz, next = can(nx, nz);
+      // walking into something (a car's side, a wall, a trunk) at an angle: slide along it — the part of the step along
+      // the road, or the part across it, whichever is free (the larger first) — instead of stopping dead
+      if (!next) {
+        place(F.x, F.z, st.s);
+        const tx = T.tan.x, tz = T.tan.z, dx = nx - F.x, dz = nz - F.z, a = dx * tx + dz * tz, bx = dx - a * tx, bz = dz - a * tz;
+        // (and along your car's own sides, when it's left at an angle to the road)
+        const c = Math.cos(game.psi), sn = Math.sin(game.psi), fx = tx * c + tz * sn, fz = tz * c - tx * sn, f = dx * fx + dz * fz;
+        const parts = (Math.abs(a) >= Math.hypot(bx, bz) ? [[a * tx, a * tz], [bx, bz]] : [[bx, bz], [a * tx, a * tz]])
+          .concat(Math.abs(f) >= Math.hypot(dx - f * fx, dz - f * fz) ? [[f * fx, f * fz], [dx - f * fx, dz - f * fz]] : [[dx - f * fx, dz - f * fz], [f * fx, f * fz]]);
+        for (const [ex, ez] of parts) {
+          if (Math.hypot(ex, ez) < Math.abs(v) * dt * 0.25) continue; // (too little of the step left to count)
+          const n = can(F.x + ex, F.z + ez); if (n) { next = n; mx = F.x + ex; mz = F.z + ez; break; }
+        }
+      }
+      const ok = !!next;
+      if (next) { st.moved += Math.hypot(mx - F.x, mz - F.z); F.x = mx; F.z = mz; st.s = next.s; st.y = next.y; }
+      if (process.env.NODE_ENV !== "production") (globalThis as { __footWhy?: unknown }).__footWhy = ok ? null : (() => { const n = place(nx, nz, st.s); return {
+        side: Math.abs(n.lat) < ROAM.side, open: roamOpen(nx, nz, n), climb: +(n.y - st.y).toFixed(4), blocked: blocked(n.s, n.lat, F.s, F.lat), solid: solidAt(curve, nx, nz, 0.025), lat: +n.lat.toFixed(3), leg: game.leg }; })();
     } else { const here = place(F.x, F.z, st.s); st.s = here.s; st.y = here.y; } // (standing: kept on the ground wherever they are)
     // the step matched to the pace (each person's own stride in the clips: lib/people pace); backwards, the walk reversed
     if (!stepping) { // (the automatic steps played and placed them already)
