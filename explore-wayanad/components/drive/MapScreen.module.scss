@@ -1,0 +1,153 @@
+// Map screen (MapScreen.tsx): charcoal page, painted map left, a quiet panel right; one amber accent.
+$bg: #0c0d0f;
+$ink: #eef2ee;
+$mute: #b9bec4;
+$dim: #8e949b;
+$line: #2e3237;
+$amber: #d9a441;
+$amberHi: #ffd27a;
+
+.screen {
+  position: fixed; inset: 0; z-index: 30; background: $bg; color: $ink; overflow: hidden;
+  font-family: var(--font-game-body), system-ui, sans-serif;
+  display: grid; grid-template-columns: minmax(0, 1fr) clamp(380px, 32vw, 620px); grid-template-rows: 72px minmax(0, 1fr) 56px;
+  grid-template-areas: "top top" "map panel" "keys keys";
+  animation: in .35s ease-out both;
+}
+@keyframes in { from { opacity: 0; } }
+
+.top { grid-area: top; display: flex; align-items: center; justify-content: space-between; padding: 0 clamp(16px, 2.5vw, 48px); border-bottom: 1px solid rgba(120, 126, 134, .3); z-index: 3; }
+.brand { font-family: var(--font-game); font-style: italic; font-weight: 800; text-transform: uppercase; font-size: 28px; letter-spacing: .02em;
+  em { color: $amber; font-style: italic; } }
+.back { font-family: var(--font-game); font-weight: 700; text-transform: uppercase; letter-spacing: .06em; font-size: 16px; color: $ink;
+  background: none; border: 1px solid $line; border-radius: 999px; padding: 9px 20px; cursor: pointer;
+  &:hover { border-color: $mute; } }
+.screen button:focus-visible { outline: 2px solid $amberHi; outline-offset: 3px; }
+
+// ---- the map
+.stage { grid-area: map; position: relative; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+.box { position: relative; height: 100%; max-width: 100%; aspect-ratio: 1200 / 1080; container-type: inline-size;
+  transition: transform .65s cubic-bezier(.5, 0, .75, 0); }
+.screen[data-going] .box { transform: scale(1.7); }
+.terrain { position: absolute; inset: 0; background: url(/map/terrain.webp) 18% 60% / auto 109%; filter: saturate(.85) brightness(.78) contrast(1.06);
+  mask-image: linear-gradient(90deg, #000 70%, transparent 100%), linear-gradient(180deg, transparent 0, #000 12%, #000 86%, transparent 100%);
+  mask-composite: intersect; -webkit-mask-composite: source-in; }
+.road { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.state { fill: none; stroke: $ink; stroke-opacity: .4; stroke-width: 2; stroke-dasharray: 10 8; }
+.draw path { fill: none; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1; stroke-dashoffset: 1;
+  animation: draw 1.7s cubic-bezier(.45, 0, .2, 1) .2s forwards; }
+@keyframes draw { to { stroke-dashoffset: 0; } }
+.casing { stroke: #06100c; stroke-opacity: .55; stroke-width: 11; }
+.halo { stroke: $ink; stroke-opacity: .5; stroke-width: 10; }
+.glow { stroke: $ink; stroke-opacity: .7; stroke-width: 6; }
+.core { stroke: #f7f5ee; stroke-width: 3.4; }
+.stretch { opacity: 0; transition: opacity .3s; pointer-events: none;
+  &[data-on] { opacity: 1; }
+  path { fill: none; stroke-linecap: round; stroke-linejoin: round; } }
+.hotHalo { stroke: $amber; stroke-opacity: .85; stroke-width: 22; }
+.hot { stroke: $amberHi; stroke-width: 4.5; }
+.flow { stroke: #fff6dc; stroke-width: 2.2; stroke-dasharray: 2 6; animation: flow 1s linear infinite; }
+@keyframes flow { to { stroke-dashoffset: -8; } }
+.lights circle { fill: #fff8e6; filter: drop-shadow(0 0 4px #fff3c4); opacity: 0; animation: lightsIn 1s 2.2s forwards; }
+@keyframes lightsIn { to { opacity: .8; } }
+.mist { fill: #e8eeea; opacity: .28; animation: drift 14s ease-in-out infinite alternate; }
+@keyframes drift { from { transform: translateX(-14px); } to { transform: translateX(16px); } }
+.start { fill: #fff; filter: drop-shadow(0 0 6px #fff); }
+.gate { rect { fill: #0e1f1a; stroke: $ink; stroke-width: 2; } path { stroke: $amber; stroke-width: 3; } }
+
+// labels sized to the map (1 cqw = 12 px at full size)
+.label, .region, .badge { position: absolute; white-space: nowrap; pointer-events: none; font-family: var(--font-game); text-transform: uppercase; }
+.label { font-weight: 700; letter-spacing: .08em; font-size: max(10px, 1.25cqw); text-shadow: 0 1px 6px #000;
+  &::before { content: ""; display: inline-block; width: .45em; height: .45em; border-radius: 50%; background: $ink; margin-right: .5em; vertical-align: .12em; } }
+.startLabel { transform: translate(-100%, -50%); }
+.short { display: none; }
+.region { font-weight: 700; letter-spacing: .24em; font-size: max(10px, 1.25cqw); opacity: .7; }
+.badge { display: flex; align-items: baseline; gap: .4em; padding: .4em .85em .4em .7em; border-radius: 999px; background: rgba(12, 13, 15, .75);
+  border: 1px solid rgba(217, 164, 65, .6); font-weight: 700; letter-spacing: .06em; font-size: max(10px, 1.17cqw); transition: box-shadow .3s;
+  b { font-style: italic; font-weight: 900; font-size: 1.6em; color: $amber; line-height: 1; min-width: .6em; }
+  &[data-on] { box-shadow: 0 0 24px rgba(217, 164, 65, .45); } }
+
+// place markers: a round photo; the label beside or under it
+.pin { position: absolute; transform: translate(-50%, -50%); padding: 0; border: 0; background: none; color: $ink; cursor: pointer; z-index: 2;
+  display: grid; place-items: center; animation: pop .5s cubic-bezier(.3, 1.5, .5, 1) both; }
+@keyframes pop { from { opacity: 0; transform: translate(-50%, -50%) scale(.3); } }
+.dot { width: 5.3cqw; height: 5.3cqw; min-width: 38px; min-height: 38px; border-radius: 50%; background: center 55% / 115% no-repeat;
+  border: 3px solid #f7f5ee; box-shadow: 0 0 0 4px rgba(12, 13, 15, .55), 0 10px 24px rgba(0, 0, 0, .6);
+  transition: transform .3s cubic-bezier(.3, 1.4, .5, 1), border-color .25s, box-shadow .3s, background-size .4s; }
+.pin[data-picked] .dot { border-color: $amber; }
+.pin[data-picked] .dot::after { content: ""; position: absolute; inset: -3px; border-radius: 50%; border: 2px solid $amber; animation: ring 2.2s ease-out infinite; }
+.dot { position: relative; }
+@keyframes ring { from { transform: scale(1); opacity: .9; } to { transform: scale(1.7); opacity: 0; } }
+.pin[data-on] .dot { transform: scale(1.32); border-color: $amber; background-size: 135%;
+  box-shadow: 0 0 0 5px rgba(217, 164, 65, .3), 0 0 60px 16px rgba(217, 164, 65, .45), 0 12px 28px rgba(0, 0, 0, .6); }
+.pinText { position: absolute; top: calc(100% + .5cqw); white-space: nowrap; text-align: center; font-family: var(--font-game); font-weight: 800; font-style: italic;
+  text-transform: uppercase; font-size: max(12px, 1.58cqw); letter-spacing: .03em; text-shadow: 0 2px 8px #000, 0 0 2px #000; transition: transform .3s, color .25s;
+  small { display: block; font-family: var(--font-game-body); font-style: normal; text-transform: none; font-weight: 600; font-size: .68em; letter-spacing: .01em; color: #e3e7e5; } }
+.pin[data-label="right"] .pinText { top: 50%; left: calc(100% + 1cqw); transform: translateY(-50%); text-align: left; }
+.pin[data-label="left"] .pinText { top: 50%; right: calc(100% + 1cqw); transform: translateY(-50%); text-align: right; }
+.pin[data-on] .pinText { color: $amberHi; }
+.pin[data-on][data-label="below"] .pinText { transform: translateY(1.2cqw); }
+.tip { position: absolute; bottom: calc(100% + 1.6cqw); left: 50%; transform: translate(-50%, 6px); padding: .5em .9em; border-radius: 8px; background: $ink; color: #111315;
+  font-family: var(--font-game); font-weight: 800; font-style: italic; text-transform: uppercase; letter-spacing: .04em; font-size: max(11px, 1.17cqw); white-space: nowrap;
+  opacity: 0; transition: opacity .2s, transform .2s; pointer-events: none; box-shadow: 0 10px 30px rgba(0, 0, 0, .5); }
+.pin[data-on]:hover .tip { opacity: 1; transform: translate(-50%, 0); }
+
+// ---- the panel
+.panel { grid-area: panel; display: flex; flex-direction: column; padding: clamp(24px, 4vh, 48px) clamp(20px, 3.5vw, 72px) 16px 8px; overflow-y: auto; }
+.place { flex: 1 0 auto; animation: swap .32s ease-out both; } // fills the column so the drive button keeps its place
+.act { display: flex; flex-direction: column; }
+@keyframes swap { from { opacity: 0; transform: translateY(8px); } }
+.kind { margin: 0; font-family: var(--font-game); font-weight: 700; text-transform: uppercase; letter-spacing: .14em; font-size: 16px; color: $amber; }
+.name { margin: 2px 0 0; font-family: var(--font-game); font-style: italic; font-weight: 800; text-transform: uppercase; font-size: clamp(52px, 4.9vw, 104px); line-height: .9; }
+.line { margin: 10px 0 0; font-size: 22px; font-weight: 500; color: #c9cdd2; }
+.photo { height: clamp(150px, 24vh, 250px); margin-top: 24px; border-radius: 16px; background: center 45% / cover; box-shadow: 0 30px 60px rgba(0, 0, 0, .45); }
+.what { margin: 20px 0 0; font-size: 17px; line-height: 1.6; color: $mute; max-width: 34em; }
+.far { margin: 4px 0 0; font-size: 17px; line-height: 1.6; color: $dim; }
+.modes { display: flex; gap: 4px; padding: 4px; border-radius: 999px; background: #17191c; margin-top: 24px; width: max-content; max-width: 100%;
+  button { padding: 10px 16px; border: 0; border-radius: 999px; background: none; color: #9aa0a6; cursor: pointer; font-family: var(--font-game); font-weight: 700;
+    text-transform: uppercase; letter-spacing: .05em; font-size: 15px; &[data-on] { background: $ink; color: #111315; } &:hover:not([data-on]) { color: $ink; } } }
+.drive { margin-top: 14px; height: 64px; border: 0; background: $amber; color: #111315; cursor: pointer; font-family: var(--font-game); font-style: italic; font-weight: 800;
+  text-transform: uppercase; font-size: 30px; letter-spacing: .03em; clip-path: polygon(14px 0, 100% 0, calc(100% - 14px) 100%, 0 100%); border-radius: 4px;
+  transition: filter .2s, transform .15s; &:hover { filter: brightness(1.08); } &:active { transform: scale(.98); } }
+.hint { margin: 10px 0 0; text-align: center; font-size: 13px; color: #6b7178; }
+.else { margin-top: 22px; padding-top: 18px; border-top: 1px solid #23262a;
+  p { margin: 0; font-size: 14px; color: $dim; } }
+.links { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px;
+  button { padding: 8px 16px; border-radius: 999px; border: 1px solid $line; background: none; color: #dadde0; cursor: pointer; font-family: var(--font-game);
+    font-weight: 700; text-transform: uppercase; letter-spacing: .05em; font-size: 15px; &:hover { border-color: $mute; color: $ink; } } }
+
+.keys { grid-area: keys; display: flex; align-items: center; gap: 28px; padding: 0 clamp(16px, 2.5vw, 48px); border-top: 1px solid rgba(120, 126, 134, .3); font-size: 14px; color: $mute;
+  span { display: flex; align-items: center; gap: 9px; }
+  kbd { font-family: var(--font-game); font-weight: 700; text-transform: uppercase; letter-spacing: .05em; font-size: 13px; color: $ink; padding: 3px 9px; border-radius: 6px;
+    border: 1px solid #6b7178; background: rgba(238, 242, 238, .06); } }
+.fade { position: absolute; inset: 0; background: #000; opacity: 0; pointer-events: none; transition: opacity .45s .2s; z-index: 5; }
+.screen[data-going] .fade { opacity: 1; }
+
+// ---- phones and narrow windows: the map on top, the panel under it, the page scrolls
+@media (max-width: 900px) {
+  .screen { display: flex; flex-direction: column; overflow-y: auto; }
+  .top { min-height: 60px; position: sticky; top: 0; background: $bg; }
+  .stage { flex: none; }
+  .box { height: auto; width: 100%; }
+  .panel { padding: 8px 20px 32px; overflow: visible; }
+  .name { font-size: 56px; }
+  .region, .minor { display: none; }
+  .startLabel { transform: translate(-20%, 70%); }
+  .modes { width: 100%; button { flex: 1 1 auto; white-space: nowrap; padding: 10px 8px; font-size: 13px; letter-spacing: .02em; } }
+  .keyHint { display: none; }
+  .full { display: none; }
+  .short { display: inline; }
+  .act { position: sticky; bottom: 0; z-index: 3; margin: 0 -20px; padding: 18px 20px 12px; background: linear-gradient(rgba(12, 13, 15, 0), $bg 28%); }
+  .line { font-size: 19px; }
+  .keys, .tip { display: none; }
+  .else { margin-top: 28px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .draw path { animation: none; stroke-dashoffset: 0; }
+  .pin, .place { animation: none; }
+  .mist, .flow, .pin[data-picked] .dot::after { animation: none; }
+  .lights { display: none; }
+  .box, .dot, .pinText { transition: none; }
+  .screen[data-going] .box { transform: none; }
+}

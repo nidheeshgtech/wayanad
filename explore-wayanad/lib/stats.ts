@@ -5,7 +5,9 @@
  *   /play/loaded       the road finished loading (the title screen appeared)
  *   /play/load-10s …   how long that took: load-10s, load-20s, load-40s, load-60s, load-slow (over a minute)
  *   /play/left-loading closed or switched away before the road loaded (and left-at-10s … how long they'd waited)
- *   /play/started      pressed Start
+ *   /play/map          pressed Start and saw the map of places (components/drive/MapScreen)
+ *   /play/map-<place>  drove from the map: map-churam, map-gate, map-kalpetta, map-bathery, map-muthanga
+ *   /play/started      started driving
  *   /play/open, /play/friends   how they played (Solo is started minus these)
  *   /play/1min … 30min still driving after that much play (1, 3, 5, 10, 20, 30; paused and hidden time not counted)
  *   /play/walked       got out and walked;  /play/took  drove off in someone else's vehicle
@@ -29,7 +31,7 @@ import { pageview } from "@vercel/analytics";
 import { platform } from "@/lib/native";
 import { device } from "@/lib/device";
 
-export type Step = "loaded" | "started" | "finished" | "drive-on" | "support" | "support-title" | "support-end" | "support-seen-end" | `support-back-${string}` | `sticker-${string}` | "stickers-all" | "open" | "friends" | "walked" | "took" | "watch" | "watch-share" | "left-loading" | "jank" | `load-${string}` | `left-at-${string}` | `${number}min` | `fps-${string}`;
+export type Step = "loaded" | "started" | "finished" | "drive-on" | "support" | "support-title" | "support-end" | "support-seen-end" | `support-back-${string}` | `sticker-${string}` | "stickers-all" | "open" | "friends" | "walked" | "took" | "watch" | "watch-share" | "map" | `map-${string}` | "left-loading" | "jank" | `load-${string}` | `left-at-${string}` | `${number}min` | `fps-${string}`;
 const sent = new Set<string>();
 
 export function mark(step: Step) {
