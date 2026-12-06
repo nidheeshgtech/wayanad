@@ -4,6 +4,7 @@ import dynamic from "next/dynamic";
 import { canLeave, game, resetCar, toggleFoot, togglePause, VIEWS, type View } from "@/lib/game";
 import { primeImpact } from "@/lib/impact";
 import { FOREST_ROUTE, FOREST_STARTS, forestAsk, forestStart } from "@/lib/drive";
+import { setChristmas, xmasFromUrl } from "@/lib/christmas";
 import { forestNote } from "@/lib/forestPosts";
 import { liveClimb, liveNote, skyNote, startLive } from "@/lib/live";
 import { followRealSky } from "@/lib/theme";
@@ -447,16 +448,19 @@ export default function DriveHud() {
     if (net.enabled && playMode === "friends") { commitName(); setFriends(true); mark("friends"); return; }
     // for testing: ?at=end starts 1 km before the end of the drive (just before the Lakkidi gate), ?at=6.5 that many km
     // up from Adivaram. A climb started part-way isn't kept as your best time.
-    // (a place picked on the map comes in as `place`, the same names ?at= takes)
+    // (a place picked on the map comes in as `place`, the same names ?at= takes; Christmas Night is set by the map's
+    // pick, or ?xmas=1 with a ?at= link)
+    if (place === undefined) setChristmas(xmasFromUrl());
     const at = place ?? new URLSearchParams(location.search).get("at"), onForest = place !== undefined ? (Object.hasOwn(FOREST_STARTS, place) ? (place as keyof typeof FOREST_STARTS) : null) : forestStart();
     // ?at=bathery | muthanga | border: the forest road (lib/drive FOREST_STARTS), once it has loaded (it comes a few
     // seconds after the title screen; pressed sooner, the car is moved over as soon as it's there)
     if (onForest) {
+      forestAsk.want = true; // (picked on the map, with no ?at= to say so: Scene loads the forest road on this)
       const jump = (tries: number) => {
         if (!FOREST_ROUTE.length) { if (tries > 0) setTimeout(() => jump(tries - 1), 250); return; }
         game.leg = 1; resetCar(FOREST_STARTS[onForest] * FOREST_ROUTE.length); game.jumped = true;
       };
-      jump(120);
+      jump(240);
     }
     else if (at && game.kmTotal) {
       // past the gate by name (?at=gate, pookode, vythiri, chundale, kalpetta: lib/checkposts' road), or any km up to
@@ -623,7 +627,7 @@ export default function DriveHud() {
 
       {screen === "start" && !watchAt && mapOpen && (
         <MapScreen modes={net.enabled} mode={playMode} onMode={choosePlayMode} onClose={() => setMapOpen(false)}
-          onDrive={(at) => { setMapOpen(false); mark(`map-${at || "churam"}`); start(at); }} />
+          onDrive={(at, id, fireworks) => { setMapOpen(false); mark(`map-${id}`); setChristmas(id === "christmas", fireworks); start(at); }} />
       )}
       {watchAt && screen !== "start" && <WatchBar />}
       {screen === "start" && watchAt && (

@@ -19,6 +19,7 @@ import { loadCast, makeActor, settleHands, type Actor, type Move } from "@/lib/p
 import { whenReady } from "@/lib/loading";
 import { quality } from "@/lib/quality";
 import { bake } from "./stopKit";
+import { xmasStall } from "./christmasKit";
 
 /* Life in the towns (lib/townLife): the petrol pumps, the car wash and the paint garage you pull into; Kalpetta's bus
  * stand with buses parked in its bays and people waiting, the shelter across the road, the pedestrian crossing with its
@@ -277,7 +278,11 @@ function signalHead() {
 type Spot = { id: PersonId; pos: Vector3; yaw: number; move: Move; cross?: { a: Vector3; b: Vector3; delay: number }; small?: boolean; night?: boolean };
 const NEAR = { load: 70, show: 32, move: 24 };
 
-export default function TownLife({ curve, small }: { curve: CatmullRomCurve3; small: boolean }) {
+/** Christmas Night's market (lib/christmas): stalls along Bathery's Market Road (street coordinates), gold lights over it. */
+const XMAS_MARKET = { street: "bathery", from: 4, to: 18 };
+
+/** `xmas`: Christmas Night is on (lib/christmas): Bathery's Market Road becomes the Christmas market. */
+export default function TownLife({ curve, small, xmas = false }: { curve: CatmullRomCurve3; small: boolean; xmas?: boolean }) {
   const built = useMemo(() => {
     const root = new Group(); root.name = "town-life";
     const lights: { x: number; y: number; z: number; color: Color; power: number }[] = [];
@@ -365,6 +370,7 @@ export default function TownLife({ curve, small }: { curve: CatmullRomCurve3; sm
       let k = 0;
       for (let s = 6; s < st.length - 6; s += 4.2, k++) {
         if (st.id === MARKET.street && s > MARKET.from - 1.5 && s < MARKET.to + 1.5) continue; // (the market's own, below)
+        if (xmas && st.id === XMAS_MARKET.street && s > XMAS_MARKET.from - 1.5 && s < XMAS_MARKET.to + 1.5) continue; // (Christmas's, below)
         const t = s / st.length, p = st.curve.getPointAt(t), tan = st.curve.getTangentAt(t).setY(0).normalize(), side = k % 2 ? 1 : -1;
         const left = new Vector3(tan.z, 0, -tan.x), at = p.clone().addScaledVector(left, side * (STREET.path - 0.02)); at.y = p.y - 0.588 + 0.016;
         const [id, move] = ppl[k % ppl.length];
@@ -422,8 +428,29 @@ export default function TownLife({ curve, small }: { curve: CatmullRomCurve3; sm
       mk.position.set(at.x, f.y - 0.016 + 0.005, at.z); mk.rotation.y = Math.atan2(f.left.x, f.left.z) + Math.PI / 2; root.add(mk);
       stallBay = m;
     }
+    // Christmas Night: the Christmas market on Bathery's Market Road (components/scene/christmasKit), its sellers and
+    // shoppers; lit after dark like Kalpetta's
+    const xst = xmas ? streets(curve).find((st) => st.id === XMAS_MARKET.street) : undefined;
+    if (xst) {
+      const xm = new Group(); xm.name = "christmas-market"; market.add(xm);
+      const frame = (s: number) => { const t = Math.min(1, s / xst.length), p = xst.curve.getPointAt(t), tan = xst.curve.getTangentAt(t).setY(0).normalize(); return { p, tan, left: new Vector3(tan.z, 0, -tan.x), y: p.y - 0.588 + 0.016 }; };
+      const bulbs: BufferGeometry[] = [], gold = 0xffc861;
+      const sellers: PersonId[] = ["uncle", "granny", "mum", "lungi", "mechanic"], buyers: [PersonId, Move][] = [["collegegirl", "chat"], ["dad", "gaze"], ["kurti", "phone"], ["student", "talk"], ["saree", "chat"], ["collegeboy", "drink"]];
+      let n = 0;
+      for (const side of [1, -1] as const) for (let s = XMAS_MARKET.from; s <= XMAS_MARKET.to; s += 2.4, n++) {
+        const f = frame(s), out = f.left.clone().multiplyScalar(side), at = f.p.clone().addScaledVector(out, STREET.half + 0.1);
+        const made = xmasStall(n), h = new Group(); h.position.set(at.x, f.y, at.z); h.rotation.y = Math.atan2(out.x, out.z); xm.add(h); h.updateMatrixWorld(true);
+        h.add(bake(made.g)); h.updateMatrixWorld(true);
+        for (const b of made.bulbs) { const w = b.clone().applyMatrix4(h.matrixWorld); bulbs.push(new SphereGeometry(0.0035, 5, 3).translate(w.x, w.y, w.z)); }
+        const lw = local(h, 0, 0.21, -0.06); lights.push({ x: lw.x, y: lw.y, z: lw.z, color: new Color(gold), power: 0 });
+        spots.push({ id: sellers[n % sellers.length], pos: local(h, 0, 0, 0.09), yaw: h.rotation.y + Math.PI, move: "idle", small: n % 3 === 0, night: true });
+        if (n % 2 === 0) { const [id, move] = buyers[n % buyers.length]; spots.push({ id, pos: local(h, 0.05, 0, -0.11), yaw: h.rotation.y, move, small: false, night: true }); }
+      }
+      // (the lights strung over the street and its star lanterns: components/scene/ChristmasBathery)
+      if (bulbs.length) xm.add(new Mesh(mergeGeometries(bulbs), M(0x222222, { glow: gold })));
+    }
     return { root, lights, heads, bays, spots, parked, market, stallBay, road };
-  }, [curve]);
+  }, [curve, xmas]);
 
   useEffect(() => { const key = `town-life-${built.road}`; setLights(key, built.lights); return () => setLights(key, []); }, [built]);
 

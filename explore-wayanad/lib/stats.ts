@@ -6,7 +6,7 @@
  *   /play/load-10s …   how long that took: load-10s, load-20s, load-40s, load-60s, load-slow (over a minute)
  *   /play/left-loading closed or switched away before the road loaded (and left-at-10s … how long they'd waited)
  *   /play/map          pressed Start and saw the map of places (components/drive/MapScreen)
- *   /play/map-<place>  drove from the map: map-churam, map-gate, map-kalpetta, map-bathery, map-muthanga
+ *   /play/map-<place>  drove from the map: map-churam, map-lakkidi, map-kalpetta, map-bathery, map-christmas (Christmas Night), map-muthanga
  *   /play/started      started driving
  *   /play/open, /play/friends   how they played (Solo is started minus these)
  *   /play/1min … 30min still driving after that much play (1, 3, 5, 10, 20, 30; paused and hidden time not counted)

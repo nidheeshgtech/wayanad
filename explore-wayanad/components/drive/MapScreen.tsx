@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { Barlow_Condensed, Barlow_Semi_Condensed } from "next/font/google";
 import { MAP_PLACES, type MapPlace } from "@/data/mapPlaces";
+import { christmasSeason, xmas } from "@/lib/christmas";
 import { BORDER, MAP_H, MAP_W, ROAD, START, STRETCH } from "@/data/mapRoute";
 import type { PlayMode } from "./Party";
 import styles from "./MapScreen.module.scss";
@@ -22,7 +23,8 @@ const reduced = () => typeof matchMedia !== "undefined" && matchMedia("(prefers-
  * prefers-reduced-motion beyond fades.
  */
 export default function MapScreen({ onDrive, onClose, mode, onMode, modes }: {
-  onDrive: (at: string) => void; onClose: () => void;
+  /** drive from a place: its start (`at`, as ?at= takes), which place, and for Christmas Night whether to have fireworks */
+  onDrive: (at: string, id: MapPlace["id"], fireworks: boolean) => void; onClose: () => void;
   mode: PlayMode; onMode: (m: PlayMode) => void;
   /** online play is on: show the Alone / With other players / With friends switch */
   modes: boolean;
@@ -36,13 +38,17 @@ export default function MapScreen({ onDrive, onClose, mode, onMode, modes }: {
     if (id) setHover(id); else leave.current = setTimeout(() => setHover(null), 160);
   };
   useEffect(() => () => clearTimeout(leave.current), []);
-  const shown = MAP_PLACES.find((p) => p.id === (hover ?? sel))!;
+  // (Christmas Night only in its season: lib/christmas)
+  const [places] = useState(() => MAP_PLACES.filter((p) => !p.xmas || christmasSeason()));
+  const [fireworks, setFireworks] = useState(xmas.fireworks);
+  const shown = places.find((p) => p.id === (hover ?? sel))!;
+  const lit = shown.stretch ?? shown.id;
   const friends = modes && mode === "friends";
 
   const go = (p: MapPlace) => {
     if (going) return;
     setSel(p.id); setGoing(p);
-    setTimeout(() => onDrive(p.at), reduced() ? 0 : 650);
+    setTimeout(() => onDrive(p.at, p.id, fireworks), reduced() ? 0 : 650);
   };
   const goRef = useRef(go); goRef.current = go;
 
@@ -51,18 +57,18 @@ export default function MapScreen({ onDrive, onClose, mode, onMode, modes }: {
     const key = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName;
       if (tag === "INPUT" || (tag === "BUTTON" && e.key === "Enter")) return; // (a focused button's own Enter)
-      const i = MAP_PLACES.findIndex((p) => p.id === (hover ?? sel));
+      const i = places.findIndex((p) => p.id === (hover ?? sel));
       if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
-        const n = MAP_PLACES[(i + (e.key === "ArrowRight" ? 1 : MAP_PLACES.length - 1)) % MAP_PLACES.length];
+        const n = places[(i + (e.key === "ArrowRight" ? 1 : places.length - 1)) % places.length];
         setHover(null); setSel(n.id);
-      } else if (e.key === "Enter") goRef.current(MAP_PLACES[i]);
+      } else if (e.key === "Enter") goRef.current(places[i]);
       else if (e.key === "Escape") onClose();
       else return;
       e.preventDefault(); e.stopImmediatePropagation();
     };
     addEventListener("keydown", key, { capture: true });
     return () => removeEventListener("keydown", key, { capture: true });
-  }, [hover, sel, onClose]);
+  }, [hover, sel, onClose, places]);
 
   // the churam's badge counts its hairpins up when you point at it
   useEffect(() => {
@@ -101,8 +107,8 @@ export default function MapScreen({ onDrive, onClose, mode, onMode, modes }: {
               <path d={ROAD} pathLength={1} className={styles.glow} filter="url(#mapGlow)" />
               <path d={ROAD} pathLength={1} className={styles.core} />
             </g>
-            {MAP_PLACES.map((p) => (
-              <g key={p.id} className={styles.stretch} data-on={shown.id === p.id || undefined}>
+            {places.filter((p) => !p.stretch).map((p) => (
+              <g key={p.id} className={styles.stretch} data-on={lit === p.id || undefined}>
                 <path d={STRETCH[p.id]} className={styles.hotHalo} filter="url(#mapGlow2)" />
                 <path d={STRETCH[p.id]} className={styles.hot} />
                 <path d={STRETCH[p.id]} pathLength={100} className={styles.flow} />
@@ -118,6 +124,7 @@ export default function MapScreen({ onDrive, onClose, mode, onMode, modes }: {
               <ellipse cx="300" cy="905" rx="90" ry="16" /><ellipse cx="350" cy="790" rx="80" ry="14" />
               <ellipse cx="250" cy="850" rx="60" ry="12" /><ellipse cx="420" cy="660" rx="70" ry="12" />
             </g>
+            {places.some((p) => p.xmas) && (() => { const x = places.find((p) => p.xmas)!, b = places.find((p) => p.id === x.stretch)!; return <line x1={x.pin.x} y1={x.pin.y} x2={b.pin.x} y2={b.pin.y} className={styles.leader} data-on={lit === b.id || undefined} />; })()}
             <circle cx={START[0]} cy={START[1]} r="6" className={styles.start} />
             <g transform={`translate(${BORDER[0]} ${BORDER[1]})`} className={styles.gate}>
               <rect x="-13" y="-13" width="26" height="26" rx="5" /><path d="M-7 4 L7 -4" />
@@ -125,15 +132,15 @@ export default function MapScreen({ onDrive, onClose, mode, onMode, modes }: {
           </svg>
 
           <span className={`${styles.label} ${styles.startLabel}`} style={pct(START[0] - 14, START[1])}>Adivaram · start</span>
-          <span className={`${styles.label} ${styles.minor}`} style={{ ...pct(745, 372), transform: "translate(-40%, -260%)" }}>Meenangadi</span>
+          <span className={`${styles.label} ${styles.minor}`} style={{ ...pct(745, 372), transform: "translate(-45%, 90%)" }}>Meenangadi</span>
           <span className={`${styles.label} ${styles.minor}`} style={{ ...pct(BORDER[0], BORDER[1]), transform: "translate(-80%, 140%)" }}>Border</span>
           <span className={styles.region} style={pct(30, 740)}>Kozhikode</span>
           <span className={styles.region} style={pct(1030, 200)}>Karnataka</span>
           <span className={styles.region} style={pct(930, 250)}>Kerala</span>
           <span className={styles.badge} style={pct(150, 690)} data-on={shown.id === "churam" || undefined}><b>{pins}</b> hairpins</span>
 
-          {MAP_PLACES.map((p, i) => (
-            <button key={p.id} type="button" className={styles.pin} data-label={p.pin.label}
+          {places.map((p, i) => (
+            <button key={p.id} type="button" className={styles.pin} data-label={p.pin.label} data-xmas={p.xmas || undefined}
               data-on={shown.id === p.id || undefined} data-picked={sel === p.id || undefined}
               style={{ ...pct(p.pin.x, p.pin.y), animationDelay: `${0.45 + i * 0.22}s` }}
               onPointerDown={(e) => { pointer.current = e.pointerType; }}
@@ -151,7 +158,7 @@ export default function MapScreen({ onDrive, onClose, mode, onMode, modes }: {
       <aside className={styles.panel} aria-live="polite">
         {/* every place is laid in the same spot and the shown one fades in: the panel keeps one height, no jumps */}
         <div className={styles.places}>
-          {MAP_PLACES.map((p) => (
+          {places.map((p) => (
             <div key={p.id} className={styles.place} data-on={p.id === shown.id || undefined} aria-hidden={p.id !== shown.id}>
               <div className={styles.head}>
                 <p className={styles.kind}>{p.kind}</p>
@@ -161,6 +168,12 @@ export default function MapScreen({ onDrive, onClose, mode, onMode, modes }: {
               <p className={styles.line}>{p.line}</p>
               <p className={styles.what}>{p.what}</p>
               <p className={styles.far}>{p.far}</p>
+              {p.xmas && (
+                <label className={styles.toggle}>
+                  <input type="checkbox" checked={fireworks} onChange={(e) => setFireworks(e.target.checked)} tabIndex={p.id === shown.id ? 0 : -1} />
+                  <span aria-hidden />New Year fireworks over the town
+                </label>
+              )}
             </div>
           ))}
         </div>
@@ -178,10 +191,10 @@ export default function MapScreen({ onDrive, onClose, mode, onMode, modes }: {
         <p className={`${styles.hint} ${friends ? "" : styles.keyHint}`}>{friends ? "Rooms with friends start at the bottom of the churam." : "or press Enter"}</p>
         </div>
         <div className={styles.else}>
-          <p>Somewhere else</p>
+          <p>Places</p>
           <div className={styles.links}>
-            {MAP_PLACES.filter((p) => p.id !== shown.id).map((p) => (
-              <button key={p.id} type="button" onClick={() => { setHover(null); setSel(p.id); }}>{p.short}</button>
+            {places.map((p) => ( // (all of them, the shown one marked: the row keeps its size, so nothing above it moves)
+              <button key={p.id} type="button" aria-current={p.id === shown.id || undefined} onClick={() => { setHover(null); setSel(p.id); }}>{p.short}</button>
             ))}
           </div>
         </div>

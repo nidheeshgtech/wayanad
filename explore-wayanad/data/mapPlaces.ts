@@ -6,11 +6,15 @@
  * Verify the copy against the game when places change.
  */
 export type MapPlace = {
-  id: "churam" | "lakkidi" | "kalpetta" | "bathery" | "muthanga";
+  id: "churam" | "lakkidi" | "kalpetta" | "bathery" | "christmas" | "muthanga";
   name: string; short: string; kind: string;
   line: string; what: string; far: string;
   at: string;
   pin: { x: number; y: number; label: "below" | "right" | "left" };
+  /** Christmas Night (lib/christmas): shown in the season only; the drive starts as `at` with the town dressed */
+  xmas?: true;
+  /** whose stretch of road lights up (data/mapRoute STRETCH), if not its own */
+  stretch?: "churam" | "lakkidi" | "kalpetta" | "bathery" | "muthanga";
 };
 
 export const MAP_PLACES: MapPlace[] = [
@@ -34,6 +38,11 @@ export const MAP_PLACES: MapPlace[] = [
     what: "From here NH766 runs into the Muthanga forest.",
     far: "20.3 km of forest road from here to the border.",
     pin: { x: 880, y: 392, label: "below" } },
+  { id: "christmas", name: "Christmas in Bathery", short: "Christmas", kind: "Christmas Night", at: "bathery", xmas: true, stretch: "bathery",
+    line: "Sulthan Bathery at night, dressed for Christmas.",
+    what: "Star lanterns and gold lights over the road, the Christmas market, the town's tree and Christmas Papa.",
+    far: "Carols on the radio. Here until 6 January.",
+    pin: { x: 850, y: 282, label: "left" } },
   { id: "muthanga", name: "Muthanga", short: "Muthanga", kind: "Forest", at: "muthanga",
     line: "Through the sanctuary to the Karnataka border.",
     what: "Forest checkposts on the way, and the border gate at the end.",
