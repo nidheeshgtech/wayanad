@@ -314,7 +314,9 @@ export default function Traffic({ curve, small, leg = 0 }: { curve: CatmullRomCu
       // left it when you took another (lib/game `parked`)
       const blocks: Obstacle[] = onRoad ? [{ distance: game.s, length: CAR.halfL * 2, lanes: playerLanes(player), speed: game.speed * Math.cos(game.psi), lat: game.lat, halfW: CAR.halfW + Math.abs(Math.sin(game.psi)) * CAR.halfL }] : [];
       // Kalpetta: the crossing's signal on red, and the buses pulling in at the stand (lib/townLife)
-      if (game.leg === 0) { blocks.push(...signalStops(), ...streetBlocks(), ...crossingBlocks()); busStops(live); } // (and people crossing the road)
+      if (game.leg === 0) { blocks.push(...signalStops('churam'), ...streetBlocks(), ...crossingBlocks()); busStops(live); } // (and people crossing the road)
+      // Sulthan Bathery: its crossing's signal too (TownLife walks people over it on red; the forest road's traffic used to drive through them)
+      else if (leg === 1) blocks.push(...signalStops('forest'));
       const rubble = stageBlock(); if (rubble) blocks.push({ ...rubble, lanes: [1, -1], keep: 0.12 }); // (a staged rockfall, filming only)
       // you, in the police jeep or the ambulance, siren going: the traffic ahead of you pulls over, as for theirs
       if (own.siren && onRoad && Math.abs(game.speed) > .15) for (const v of live) {

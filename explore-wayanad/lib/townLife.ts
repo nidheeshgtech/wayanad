@@ -164,12 +164,14 @@ export function respray(hex: string) {
   return true;
 }
 
-/** For the traffic (Traffic → advanceTraffic): on red and amber, the stop lines either side of the crossing. */
-export function signalStops(): { distance: number; length: number; lanes: (1 | -1)[]; speed: number; keep: number }[] {
+/** For the traffic (Traffic → advanceTraffic): on red and amber, the stop lines either side of the crossing in
+ * `road`'s town (Kalpetta's on the churam road, Bathery's on the forest road: TownLife walks its people across both). */
+export function signalStops(road: Road = "churam"): { distance: number; length: number; lanes: (1 | -1)[]; speed: number; keep: number }[] {
   if (town.light === "green") return [];
+  const at = centreOf(road).signal;
   return [
-    { distance: KALPETTA.signal - 0.4, length: 0.02, lanes: [1], speed: 0, keep: 0.1 },
-    { distance: KALPETTA.signal + 0.4, length: 0.02, lanes: [-1], speed: 0, keep: 0.1 },
+    { distance: at - 0.4, length: 0.02, lanes: [1], speed: 0, keep: 0.1 },
+    { distance: at + 0.4, length: 0.02, lanes: [-1], speed: 0, keep: 0.1 },
   ];
 }
 
