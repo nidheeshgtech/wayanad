@@ -3,7 +3,7 @@ import { useEffect, useRef } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import { InstancedMesh, Material, Mesh } from "three";
 import { perfStats } from "@/lib/perf";
-import { FIXED, LEVELS as DESKTOP, LITE_LEVELS, quality } from "@/lib/quality";
+import { FIXED, LEVELS as DESKTOP, LITE_COOL_AFTER, LITE_LEVELS, LITE_MAX_DPR, quality } from "@/lib/quality";
 import { loading } from "@/lib/loading";
 
 /* Auto quality, judged on typical frames rather than the average: a frame over HITCH ms is a one-off (a shader
@@ -29,12 +29,12 @@ export default function Quality({ start = 0, lite = false }: { start?: number; l
   const LEVELS = lite ? LITE_LEVELS : DESKTOP;
   const { gl, scene, setDpr } = useThree();
   const applied = useRef(-1), mode = useRef(quality.mode);
-  const s = useRef({ t: -WARMUP, frames: [] as number[], slow: 0, smooth: 0, trial: false, holdUntil: 0, clock: 0 });
+  const s = useRef({ t: -WARMUP, frames: [] as number[], slow: 0, smooth: 0, trial: false, holdUntil: 0, clock: 0, played: 0, cooled: false });
 
   const apply = (i: number) => {
     const L = LEVELS[i];
     applied.current = i; quality.level = i; quality.people = L.people; quality.forest = L.forest; perfStats.quality = i;
-    setDpr(Math.min(window.devicePixelRatio, L.dpr));
+    setDpr(Math.min(window.devicePixelRatio, L.dpr, lite ? LITE_MAX_DPR : Infinity));
     scene.traverse((o) => {
       if (o.name.startsWith("veg-") && (o as InstancedMesh).isInstancedMesh) {
         const mesh = o as InstancedMesh;
@@ -63,6 +63,12 @@ export default function Quality({ start = 0, lite = false }: { start?: number; l
     if (quality.mode !== "auto") return;
     // loading (models decoding, textures uploading, the forest building) isn't the device's pace: wait for the warm-up
     if (!loading.ready) { c.t = -WARMUP; c.frames = []; return; }
+    // phones: a long drive steps down once and stays there (heat, not frame times: LITE_COOL_AFTER)
+    if (lite && !c.cooled && (c.played += Math.min(dt, 0.1)) > LITE_COOL_AFTER) {
+      c.cooled = true; c.trial = false;
+      if (applied.current < LEVELS.length - 1) { apply(applied.current + 1); console.info(`[quality] cool-down → level ${applied.current}`); }
+      return;
+    }
     c.t += dt;
     if (c.t < 0) return;
     if (dt * 1000 < HITCH) c.frames.push(dt * 1000);
@@ -79,7 +85,7 @@ export default function Quality({ start = 0, lite = false }: { start?: number; l
       return;
     }
     c.slow = 0; c.trial = false;
-    if (p95 <= SMOOTH && ++c.smooth >= UP_AFTER && level > 0 && c.clock > c.holdUntil) { c.trial = true; apply(level - 1); s.current.trial = true; console.info(`[quality] smooth → trying level ${level - 1}`); }
+    if (p95 <= SMOOTH && ++c.smooth >= UP_AFTER && level > 0 && c.clock > c.holdUntil && !c.cooled) { c.trial = true; apply(level - 1); s.current.trial = true; console.info(`[quality] smooth → trying level ${level - 1}`); }
   });
   return null;
 }

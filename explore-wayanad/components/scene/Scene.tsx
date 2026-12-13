@@ -21,7 +21,7 @@ import Town, { townCircles } from "./Town";
 import Animals from "./Animals";
 import { loadTowns, setTowns } from "@/lib/towns";
 import { device } from "@/lib/device";
-import { WEAK_START } from "@/lib/quality";
+import { LITE_MAX_DPR, WEAK_START } from "@/lib/quality";
 import TeaHedges from "./TeaHedges";
 import RetainingWalls from "./RetainingWalls";
 import Creepers from "./Creepers";
@@ -38,6 +38,7 @@ const Rockfall = lazy(() => import("./Rockfall"));
 import WeatherDebug from "./WeatherDebug";
 import ValleyClouds from "./ValleyClouds";
 import Particles from "./Particles";
+import Pacer from "./Pacer";
 import Sky from "./Sky";
 import Shafts from "./Shafts";
 import BendSigns from "./BendSigns";
@@ -120,7 +121,8 @@ export default function Scene({ tier, mode = "story" }: { tier: Tier; mode?: "st
   const small = tier === "lite", weak = small && device().weak; // (a budget phone: lighter scenery from the start, lowest quality first: lib/device)
   return (
     <Canvas
-      dpr={[1, 2]}
+      dpr={small ? [1, LITE_MAX_DPR] : [1, 2]}
+      frameloop={small ? "never" : "always"} // (phones: Pacer draws at most ~60 frames a second)
       camera={{ fov: 60, near: 0.02, far: 400 }}
       gl={{ antialias: true, powerPreference: "high-performance" }} // MSAA is cheap on phone (tile) GPUs and removes the jagged edges
       shadows={small ? false : "soft"}
@@ -128,6 +130,7 @@ export default function Scene({ tier, mode = "story" }: { tier: Tier; mode?: "st
       // desktop: a light grade — richer greens, a touch more contrast (a CSS filter: no extra render pass; phones skip it)
       style={{ position: "fixed", inset: 0, zIndex: 0, filter: small ? undefined : "saturate(1.12) contrast(1.05)" }}
     >
+      {small && <Pacer />}
       <Suspense fallback={null}>
         <World small={small} weak={weak} mode={mode} />
       </Suspense>

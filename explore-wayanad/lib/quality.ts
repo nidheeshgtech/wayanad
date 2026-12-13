@@ -28,6 +28,13 @@ export const LITE_LEVELS = [
   { dpr: 0.9, forest: 0.35, shadows: false, people: 0 },  // (auto only: weak phones, lib/device)
   { dpr: 0.8, forest: 0.28, shadows: false, people: 0 },  // (auto only: weak phones)
 ];
+/** Phones never render above this pixel ratio, whatever the level says. A fast phone used to climb to the top level
+ * (2×) and hold it for the whole drive: it never stutters, so auto quality never stepped down, but it ran flat out and
+ * got hot. On a phone-sized screen 1.5× looks nearly the same for ~45% fewer pixels. */
+export const LITE_MAX_DPR = 1.5;
+/** Phones: after this many seconds of driving, auto quality steps down once and stops trying to climb (heat builds up
+ * over minutes, which frame times don't show until the phone throttles). */
+export const LITE_COOL_AFTER = 180;
 /** Where a weak phone's auto quality starts (lib/device): the plain lite floor, with the two weak steps below it. */
 export const WEAK_START = LITE_LEVELS.length - 3;
 export const FIXED: Record<Exclude<QualityMode, "auto">, number> = { high: 0, medium: 2, low: 4 };
