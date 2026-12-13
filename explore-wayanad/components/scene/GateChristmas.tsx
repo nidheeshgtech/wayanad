@@ -19,11 +19,11 @@ import { STAR_COLOURS, christmasPapa, fairyLights, pushCol } from "./christmasKi
 const PAPA_SCALE = 1.15;
 /** Where each Papa stands (gate metres): on the shoulder just before the stones, facing the oncoming drivers. */
 const PAPAS = [{ x: 5.0, z: -3.2, phase: 0 }, { x: -5.0, z: -2.6, phase: 1.9 }];
-/** The smoke: one colour per column so each stays clear (mixed, they muddy to brown), just outside the stones (which
- * span ~6.2–10.2 m out) so the stones and the carving stay in view: red, green and gold on each side. */
+/** The smoke: one colour per column so each stays clear (mixed, they muddy to brown), between the pillars and the kiosks and beyond the kiosks
+ * (Gateway: pillars ~6.5–8.4 m out, kiosks ~12.6–15.8 m) so the gate stays in view: red, green and gold on each side. */
 const EMITTERS = [
-  { x: 11.4, z: -3.4, c: 0xe0233d }, { x: 13.2, z: -1.2, c: 0x1fa84f }, { x: 12.0, z: 1.4, c: 0xf2c14e },
-  { x: -11.4, z: -3.0, c: 0x1fa84f }, { x: -13.2, z: -0.8, c: 0xe0233d }, { x: -12.0, z: 1.8, c: 0xf2c14e },
+  { x: 10.4, z: -3.2, c: 0xe0233d }, { x: 17.6, z: -1.0, c: 0x1fa84f }, { x: 17.2, z: -4.6, c: 0xf2c14e },
+  { x: -10.4, z: -2.8, c: 0x1fa84f }, { x: -17.6, z: -0.6, c: 0xe0233d }, { x: -17.2, z: -4.2, c: 0xf2c14e },
 ];
 const PUFFS = 26;      // per emitter
 const LIFE = 6.5;      // s a puff lives
@@ -104,8 +104,8 @@ export default function GateChristmas({ curve }: { curve: CatmullRomCurve3 }) {
 
     // fairy lights along the beam's underside and down its front edges, the season's colours in turn
     const lp: number[] = [], lc: number[] = [];
-    for (let x = -6.6, i = 0; x <= 6.6; x += 0.45, i++) {
-      for (const y of [6.05, 7.25]) { v.set(x, y, -0.45).applyMatrix4(toWorld); lp.push(v.x, v.y, v.z); pushCol(lc, STAR_COLOURS[(i + (y > 7 ? 2 : 0)) % STAR_COLOURS.length], 1.2); }
+    for (let x = -6.3, i = 0; x <= 6.3; x += 0.45, i++) {
+      for (const y of [4.82, 6.66]) { v.set(x, y, -0.45).applyMatrix4(toWorld); lp.push(v.x, v.y, v.z); pushCol(lc, STAR_COLOURS[(i + (y > 6 ? 2 : 0)) % STAR_COLOURS.length], 1.2); }
     }
     const lights = fairyLights(lp, lc, 0.03, { twinkle: 0.55, far: 40 });
     lights.points.name = "gate-fairy-lights"; root.add(lights.points);
