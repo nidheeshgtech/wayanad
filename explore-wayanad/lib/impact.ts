@@ -9,6 +9,11 @@
 type ImpactState = { flash: number; glow: number; shake: number; time: number };
 export const impact: ImpactState = ((globalThis as { __wayanadImpact?: ImpactState }).__wayanadImpact ??= { flash: 0, glow: 0, shake: 0, time: 0 });
 
+/** The last crash into traffic (PlayerCar): where along which road, and when (performance.now, ms) — the people by
+ * the road stop and look (components/scene/Pedestrians). */
+export const lastCrash: { s: number; leg: number; at: number } = ((globalThis as { __wayanadCrash?: { s: number; leg: number; at: number } }).__wayanadCrash ??= { s: 0, leg: -1, at: -1e9 });
+export function noteCrash(s: number, leg: number) { lastCrash.s = s; lastCrash.leg = leg; lastCrash.at = performance.now(); }
+
 const MIN = 0.08;                                 // below this a touch is a graze: no effect
 const FADE = { flash: 0.12, glow: 0.26, shake: 0.14 }; // s: exponential time constants (≈ 3τ to fade out)
 let lastSound = -1;

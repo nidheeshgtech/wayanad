@@ -1,4 +1,5 @@
 "use client";
+import { addCircles } from "@/lib/solids";
 import { timed } from "@/lib/perf";
 import { use, useMemo } from "react";
 import { useFrame } from "@react-three/fiber";
@@ -60,6 +61,7 @@ export default function Props({ curve, density = 1, towns = true }: { curve: Cat
   const chunks = useMemo(() => timed("props", () => {
     const L = curve.getLength(), townFrom = archT(), plan = townPlan(curve), out: { centre: Vector3; radius: number; view: number; meshes: InstancedMesh[]; light: InstancedMesh[] }[] = [];
     const m = new Matrix4(), q = new Quaternion(), side = new Vector3(), tint = new Color();
+    const rocks: number[] = [];
     KINDS.forEach((k, ki) => {
       const parts = models[ki], random = rng(1000 + ki);
       for (let c0 = 0; c0 < L; c0 += CHUNK) {
@@ -76,6 +78,7 @@ export default function Props({ curve, density = 1, towns = true }: { curve: Cat
           const s = k.size[0] + (k.size[1] - k.size[0]) * random() ** 2;
           q.setFromAxisAngle(new Vector3(0, 1, 0), random() * Math.PI * 2);
           spots.push(new Matrix4().compose(new Vector3(x, height(x, z) - k.sink * s, z), q.clone(), new Vector3(s, s * (0.8 + random() * 0.4), s)));
+          if (/rock/.test(k.model) && s * 0.15 > 0.03) rocks.push(x, z, s * 0.15 * 0.85); // (a boulder you'd stop against: lib/solids)
         }
         if (!spots.length) continue;
         const centre = spots.reduce((a, b) => a.add(new Vector3().setFromMatrixPosition(b)), new Vector3()).divideScalar(spots.length);
@@ -101,6 +104,7 @@ export default function Props({ curve, density = 1, towns = true }: { curve: Cat
         out.push({ centre, radius, view: k.view, meshes, light });
       }
     });
+    addCircles(curve, rocks);
     return out;
   }), [curve, density, models, towns]);
 

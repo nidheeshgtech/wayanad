@@ -1,5 +1,5 @@
 "use client";
-import { Suspense, lazy, use, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, lazy, use, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Canvas } from "@react-three/fiber";
 import { CatmullRomCurve3, DirectionalLight, Points } from "three";
 import { addForest, archT, bendTs, buildRoadCurve, churamEndT, forestRoad, placesT, setHeightmaps, terrainGrids } from "@/lib/terrain";
@@ -53,6 +53,7 @@ import Checkpost from "./Checkpost";
 import type { Tier } from "@/hooks/useCapability";
 import PlayerCar from "../drive/PlayerCar";
 import OnFoot from "@/components/drive/OnFoot";
+import Reactions from "@/components/drive/Reactions";
 import ParkedCar from "@/components/drive/ParkedCar";
 import DriveFx from "../drive/DriveFx";
 import RearMirror from "../drive/RearMirror";
@@ -66,6 +67,7 @@ import ForestPosts from "../drive/ForestPosts";
 import LiveSky from "./LiveSky";
 import Festive from "./Festive";
 import Fireworks from "./Fireworks";
+import { subscribeXmas, xmasOn } from "@/lib/christmas";
 import Underglow from "../drive/Underglow";
 import Stops from "./Stops";
 import StopCrowds from "./StopCrowds";
@@ -76,6 +78,8 @@ import Vista from "../drive/Vista";
 import TyreSmoke from "@/components/drive/TyreSmoke";
 // filming only (?film=<car>): a new garage car in place of yours, for reels
 const FilmCar = lazy(() => import("@/components/drive/FilmCar"));
+// Christmas Night (lib/christmas): Bathery dressed for it, loaded only when it's picked
+const ChristmasBathery = lazy(() => import("./ChristmasBathery"));
 import { net } from "@/lib/net";
 import { useBorrow, useChoice } from "@/lib/choice";
 import { carOf } from "@/data/cars";
@@ -156,6 +160,7 @@ function World({ small, weak, mode }: { small: boolean; weak: boolean; mode: "st
   const [forestIn, setForestIn] = useState(false);
   // drive mode: which road you're on (the traffic runs on that one)
   const [leg, setLeg] = useState(0);
+  const xmasNow = useSyncExternalStore(subscribeXmas, xmasOn, () => false) && mode === "drive";
   useEffect(() => { if (mode !== "drive") return; const id = window.setInterval(() => setLeg(game.leg), 400); return () => clearInterval(id); }, [mode]);
   useEffect(() => {
     // (drive mode otherwise once you ask to drive on from Kalpetta: lib/drive forestAsk)
@@ -221,7 +226,8 @@ function World({ small, weak, mode }: { small: boolean; weak: boolean; mode: "st
           <Suspense fallback={null}><Props curve={forest.curve} density={small ? 0.4 : 1} towns={false} /></Suspense>
           <Town curve={forest.curve} />
           <Streets curve={forest.curve} />
-          <TownLife curve={forest.curve} small={small} />
+          <TownLife curve={forest.curve} small={small} xmas={xmasNow} />
+          {xmasNow && <Suspense fallback={null}><ChristmasBathery curve={forest.curve} /></Suspense>}
           <StreetTraffic curve={forest.curve} small={small} />
           {mode === "drive" && leg === 1 && <Suspense fallback={null}><Traffic key="forest" curve={forest.curve} small={small} leg={1} /></Suspense>}
           {mode === "drive" && <Jobs curve={forest.curve} />}
@@ -238,7 +244,8 @@ function World({ small, weak, mode }: { small: boolean; weak: boolean; mode: "st
       {mode === "drive" && <Fireworks />}
       {mode === "drive" && <Animals curve={curve} forest={forest?.curve ?? null} />}
       {mode === "drive" && <Suspense fallback={null}><PlayerCar key={`${choice.car}:${choice.colour}:${choice.paintHex ?? ""}:${choice.passenger ?? ""}`} curve={curve} forest={forest?.curve ?? null} choice={choice} /></Suspense>}
-      {mode === "drive" && <OnFoot curve={curve} driver={choice.driver} />}
+      {mode === "drive" && <OnFoot curve={curve} forest={forest?.curve ?? null} driver={choice.driver} />}
+      {mode === "drive" && <Reactions churam={curve} forest={forest?.curve ?? null} />}
       {mode === "drive" && stage.film && <Suspense fallback={null}><FilmCar id={stage.film} /></Suspense>}
       {mode === "drive" && borrowed && <Suspense fallback={null}><ParkedCar choice={own} /></Suspense>}
       {mode === "drive" && <Coins curve={curve} />}

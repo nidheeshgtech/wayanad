@@ -15,6 +15,9 @@ import { height } from "@/lib/terrain";
 
 const PER = 90, BURSTS = 5, N = PER * BURSTS, SHOW = 8, LIFE = 2.6, DIST = 180;
 const COLOURS = [0xf2c14e, 0xe0533d, 0xf4f1e6, 0x6fc27a, 0x6fa8dc, 0xd98ce0];
+/** Shows asked for from the game itself (Christmas Night: components/scene/ChristmasBathery), for this player only. */
+let asked = 0;
+export function launchFireworks() { asked++; }
 
 export default function Fireworks() {
   const built = useMemo(() => {
@@ -45,6 +48,7 @@ export default function Fireworks() {
       if (ny && ny <= now && ny > B.checked && B.newYear !== ny) { B.newYear = ny; startShow(B, t); startShow(B, t + 6); announce("🎆 Happy New Year from Wayanad!", "big"); }
       B.checked = now;
     }
+    while (asked > 0) { asked--; startShow(B, t); }
     // bursts due: placed ahead of the camera now, high over the hills
     while (B.queue.length && B.queue[0] <= t) {
       B.queue.shift();

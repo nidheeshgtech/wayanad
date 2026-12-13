@@ -8,7 +8,7 @@
  *    all the people share the same rig (bone names), so a clip made on one plays on any. Only rotations are kept, and the
  *    hips' height is carried across in proportion, so a short person doesn't float or sink in someone else's walk.
  */
-import { AnimationClip, AnimationMixer, Box3, Group, Matrix4, Quaternion, QuaternionKeyframeTrack, Vector3, VectorKeyframeTrack, type AnimationAction, type Bone, type KeyframeTrack, type Object3D, type SkinnedMesh, type Sphere } from "three";
+import { AnimationClip, AnimationMixer, Box3, CylinderGeometry, Group, Mesh as MeshObj, MeshStandardMaterial, Matrix4, Quaternion, QuaternionKeyframeTrack, Raycaster, Vector3, VectorKeyframeTrack, type AnimationAction, type Bone, type KeyframeTrack, type Mesh, type Object3D, type SkinnedMesh, type Sphere } from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 import { clone } from "three/addons/utils/SkeletonUtils.js";
@@ -141,7 +141,7 @@ const paces = new WeakMap<Object3D, Map<string, number>>();
 const fits = new WeakMap<Object3D, { yaw: number; box: Box3; spheres: Sphere[] }>();
 /** A hand as modelled, in its bone's own frame: `dir` wrist → middle of the hand (where the fingers point), `palm` the
  * palm's side (flat across the hand), and the bone's rest rotation. */
-export type HandShape = { dir: Vector3; palm: Vector3; rest: Quaternion };
+export type HandShape = { dir: Vector3; palm: Vector3; rest: Quaternion; /** wrist to the middle of the hand, bone units */ reach: number };
 const shapes = new WeakMap<Object3D, Map<string, HandShape | null>>();
 /**
  * Measure a hand from the skin it moves: every vertex mostly on the hand bone, taken into that bone's frame. Their
@@ -185,7 +185,7 @@ function handShape(src: Object3D, body: Object3D, bones: Map<string, Object3D>, 
       hand.updateWorldMatrix(true, false);
       const H = hand.getWorldPosition(new Vector3()), want = hipsAt.clone().sub(H).setY(0).normalize().add(new Vector3(0, -1, 0)).normalize();
       if (palm.clone().applyQuaternion(hand.getWorldQuaternion(new Quaternion())).dot(want) < 0) palm.negate();
-      out = { dir, palm, rest: hand.quaternion.clone() };
+      out = { dir, palm, rest: hand.quaternion.clone(), reach: c.length() };
     }
   }
   bySrc.set(side, out);
@@ -265,9 +265,13 @@ export function makeActor(id: PersonId, src: { scene: Object3D; clips: Animation
     if (made) fitted.set(move, made);
     return made;
   };
-  let current: AnimationAction | null = null;
+  let current: AnimationAction | null = null, glass: MeshObj | null = null;
   const play = (move: Move, fade = 0.25) => {
     const clip = clipFor(move); if (!clip) return null;
+    // tea: the drinking moves raise the left hand to the mouth — with a glass of chai in it (TEA), not an empty hand
+    const drinking = move === "drink" || move === "sitdrink";
+    if (drinking && !glass) glass = teaGlass(bones.get("LeftHand"), palms?.left ?? null, root, height);
+    if (glass) glass.visible = drinking;
     const next = mixer.clipAction(clip);
     if (next === current) { if (!next.isRunning()) next.reset().play(); return next; } // (stopped, e.g. by stopAllAction: start again)
     next.reset().play();
@@ -305,6 +309,25 @@ export function makeActor(id: PersonId, src: { scene: Object3D; clips: Animation
 }
 
 const qa = new Quaternion(), qb = new Quaternion(), va = new Vector3(), vb = new Vector3(), vc = new Vector3(), vd = new Vector3();
+/** A glass of chai, as held: `size` of the person's height (radius, height), tea-coloured, glinting a little. */
+const TEA = { r: 0.02, h: 0.045 };
+let teaGeo: CylinderGeometry | null = null, teaMat: MeshStandardMaterial | null = null;
+/** The glass in `hand` (its bone), in the palm: the middle of the hand, out a glass's radius on the palm's side, upright
+ * across the hand (square to the fingers and the palm). Sized to the person (`height`, in `root`'s units). */
+function teaGlass(hand: Object3D | undefined, shape: HandShape | null, root: Object3D, height: number) {
+  if (!hand || !shape) return null;
+  teaGeo ??= new CylinderGeometry(1, 0.82, 1, 10); teaMat ??= new MeshStandardMaterial({ color: 0xb98652, roughness: 0.25, metalness: 0 });
+  const g = new MeshObj(teaGeo, teaMat); g.name = "tea-glass"; g.castShadow = false;
+  root.updateMatrixWorld(true);
+  const ws = hand.getWorldScale(new Vector3()).x / (root.getWorldScale(new Vector3()).x || 1) || 1; // (bone units per root unit)
+  const r = (TEA.r * height) / ws, h = (TEA.h * height) / ws;
+  g.scale.set(r, h, r);
+  g.position.copy(shape.dir).multiplyScalar(shape.reach).addScaledVector(shape.palm, r * 1.1);
+  g.quaternion.setFromUnitVectors(new Vector3(0, 1, 0), new Vector3().crossVectors(shape.dir, shape.palm).normalize());
+  hand.add(g);
+  return g;
+}
+
 /** Turn `bone` (world) so the direction to its child `tip` points along `dir` (world, unit). */
 function aim(bone: Object3D, tip: Object3D, dir: Vector3) {
   bone.updateWorldMatrix(true, false); tip.updateWorldMatrix(false, false);
@@ -514,6 +537,45 @@ export function poseSeat(S: Seat, frame: Object3D, dt: number) {
   else reach(S.actor, { left: frame.localToWorld(sl.copy(S.hands.left)), right: frame.localToWorld(sr.copy(S.hands.right)) },
     { left: spl.copy(S.pole.left).applyQuaternion(sq), right: spr.copy(S.pole.right).applyQuaternion(sq) },
     { left: sal.copy(S.palm.left).applyQuaternion(sq), right: sar.copy(S.palm.right).applyQuaternion(sq) });
+}
+/**
+ * Room for their head. A seat is placed from the steering wheel (seat()), not from the roof, so a tall driver in a low
+ * car (a supercar's roof ~1.2 m up) had their head out through it. Once seated: the top of their head (the head bone
+ * plus `crown` of their height) against the roof straight above it (a ray down onto the vehicle's own meshes; the
+ * roof's inside taken as `skin` under its outside), and if it's through, they sit lower in the seat (up to `sink`) and
+ * then lie back (up to `recline` more rad), as people do in a low car. `height`: theirs, units. Nothing for a bike or a
+ * vehicle with no roof over the seat. Returns how far the head had been through (units).
+ */
+const HEADROOM = { crown: 0.13, skin: 0.006, clear: 0.003, sink: 0.014, recline: 0.45, steps: 10 };
+const rc = new Raycaster(), hv = new Vector3(), hu = new Vector3(), hrq = new Quaternion(), hs = new Vector3();
+export function fitHeadroom(S: Seat, frame: Object3D, height: number) {
+  if (S.legs.bike) return 0;
+  const head = S.actor.bones.get("Head"); if (!head) return 0;
+  const meshes: Mesh[] = [];
+  frame.traverse((o) => { if ((o as Mesh).isMesh && !(o as SkinnedMesh).isSkinnedMesh) { let p: Object3D | null = o; while (p && p !== S.actor.root) p = p.parent; if (!p) meshes.push(o as Mesh); } });
+  if (!meshes.length) return 0;
+  const over = () => {
+    poseSeat(S, frame, 0);
+    frame.updateWorldMatrix(true, true);
+    frame.getWorldQuaternion(hrq); frame.getWorldScale(hs); hu.set(0, 1, 0).applyQuaternion(hrq);
+    const k = hs.y || 1, top = head.getWorldPosition(hv).addScaledVector(hu, HEADROOM.crown * height * k);
+    rc.set(top.clone().addScaledVector(hu, 0.5 * k), hu.clone().negate()); rc.far = 0.5 * k + 0.08 * k;
+    // the first thing from above that's over their head bone: the roof (or a sunroof's glass)
+    const headY = head.getWorldPosition(new Vector3()).dot(hu);
+    const hit = rc.intersectObjects(meshes, false).find((h) => h.point.dot(hu) > headY + 0.004 * k);
+    if (!hit) return 0;
+    return (top.dot(hu) - (hit.point.dot(hu) - HEADROOM.skin * k)) / k + HEADROOM.clear;
+  };
+  const first = over();
+  let o = first, sunk = 0, lay = 0;
+  for (let i = 0; i < HEADROOM.steps && o > 0; i++) {
+    if (sunk < HEADROOM.sink) { const d = Math.min(o, HEADROOM.sink - sunk); S.actor.root.position.y -= d; S.legs.floor -= d; sunk += d; }
+    else if (lay < HEADROOM.recline) { const d = Math.min(HEADROOM.recline - lay, Math.max(0.04, o * 6)); S.lean -= d; lay += d; }
+    else break;
+    o = over();
+  }
+  if (process.env.NODE_ENV !== "production" && first > 0) console.info("[headroom]", JSON.stringify({ through: +first.toFixed(4), sunk: +sunk.toFixed(4), recline: +lay.toFixed(2), left: +Math.max(0, o).toFixed(4) }));
+  return first;
 }
 /** Hide a vehicle's built stand-in driver or rider (its parts are named so). */
 export function hideStandIn(o: Object3D) { o.traverse((m) => { if (m.name === "simple-driver" || m.name === "rider") m.visible = false; }); }

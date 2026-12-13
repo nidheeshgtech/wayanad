@@ -1,8 +1,10 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import { canLeave, game, resetCar, toggleFoot, togglePause, VIEWS, type View } from "@/lib/game";
 import { primeImpact } from "@/lib/impact";
 import { FOREST_ROUTE, FOREST_STARTS, forestAsk, forestStart } from "@/lib/drive";
+import { setChristmas, xmasFromUrl } from "@/lib/christmas";
 import { forestNote } from "@/lib/forestPosts";
 import { liveClimb, liveNote, skyNote, startLive } from "@/lib/live";
 import { followRealSky } from "@/lib/theme";
@@ -134,10 +136,15 @@ function recordFinish(S: Summary, P: typeof net.party, racer: boolean) {
   if (!game.jumped) { mark("finished"); submitClimb(game.clock, score.points); void postClimb(game.driver, game.clock, score.points); finishBadges({ crashes: score.crashes, hairpins: score.big, sec: game.clock }); }
 }
 
+/** Where to drive (Start opens it): loaded only when needed, with its own fonts and map pictures. */
+const MapScreen = dynamic(() => import("./MapScreen"), { ssr: false });
+
 export default function DriveHud() {
   const [screen, setScreen] = useState<"start" | "drive" | "paused" | "between" | "finished" | "gate" | "room">("start");
   // how to play (multiplayer): alone, on the open road with everyone, or in a private room with friends
   const [playMode, setPlayMode] = useState<PlayMode>("open"), [friends, setFriends] = useState(false), [inviteCode, setInviteCode] = useState("");
+  // the map of places to start from (components/drive/MapScreen), between the title screen and the drive
+  const [mapOpen, setMapOpen] = useState(false), mapOpenRef = useRef(false); mapOpenRef.current = mapOpen;
   const [, setPartyV] = useState(0), partySeen = useRef(""), countdown = useRef<HTMLDivElement>(null);
   const choice = useChoice(), [garage, setGarage] = useState(false);
   const [watchAt, setWatchAt] = useState<{ room: string; w: string } | null>(null); // a Watch me drive link (lib/net)
@@ -360,7 +367,7 @@ export default function DriveHud() {
       // the tea stall below Lakkidi: a word as you come up to it, until you've had your tea this climb
       const toStall = game.stall - game.s, teaDue = game.stall > 0 && game.teaRun !== score.run && game.phase === "drive";
       const teaNote = !teaDue ? "" : Math.abs(toStall) < 0.45 ? (Math.abs(game.speed) < 0.03 ? "☕ Ordering a chaya…" : "☕ Stop here for a chai break") : toStall > 0 && toStall < 10 ? `☕ Tea stall in ${Math.round(toStall * 10)} m — stop for a chai break` : "";
-      if (note.current) note.current.textContent = game.scrape > 0.05 ? "Scraping the barrier" : game.bump > 0.25 ? "Bump" : teaNote || checkNote() || forestNote() || townNote() || liveNote(game.leg === 0 && game.s < game.finishS) || skyNote();
+      if (note.current) note.current.textContent = game.scrape > 0.05 ? (Math.abs(game.lat) > 0.7 && game.street < 0 ? "Stopped against a tree" : "Scraping the barrier") : game.bump > 0.25 ? "Bump" : teaNote || checkNote() || forestNote() || townNote() || liveNote(game.leg === 0 && game.s < game.finishS) || skyNote();
       // the tea itself, for a few seconds after it's served
       const served = game.tea > 0 && performance.now() - game.tea < 4500;
       if (tea.current) tea.current.toggleAttribute("data-on", served);
@@ -435,21 +442,25 @@ export default function DriveHud() {
     game.started = true; game.phase = "drive"; game.paused = false; game.jumped = true;
     mark("watch"); watchDriver(watchAt.room, watchAt.w);
   };
-  const start = () => {
+  const start = (place?: string) => {
     if (canFull) goFull(true);
     // Play with friends: the room comes first (make one, or join with a code); the drive starts from its lobby
     if (net.enabled && playMode === "friends") { commitName(); setFriends(true); mark("friends"); return; }
     // for testing: ?at=end starts 1 km before the end of the drive (just before the Lakkidi gate), ?at=6.5 that many km
     // up from Adivaram. A climb started part-way isn't kept as your best time.
-    const at = new URLSearchParams(location.search).get("at"), onForest = forestStart();
+    // (a place picked on the map comes in as `place`, the same names ?at= takes; Christmas Night is set by the map's
+    // pick, or ?xmas=1 with a ?at= link)
+    if (place === undefined) setChristmas(xmasFromUrl());
+    const at = place ?? new URLSearchParams(location.search).get("at"), onForest = place !== undefined ? (Object.hasOwn(FOREST_STARTS, place) ? (place as keyof typeof FOREST_STARTS) : null) : forestStart();
     // ?at=bathery | muthanga | border: the forest road (lib/drive FOREST_STARTS), once it has loaded (it comes a few
     // seconds after the title screen; pressed sooner, the car is moved over as soon as it's there)
     if (onForest) {
+      forestAsk.want = true; // (picked on the map, with no ?at= to say so: Scene loads the forest road on this)
       const jump = (tries: number) => {
         if (!FOREST_ROUTE.length) { if (tries > 0) setTimeout(() => jump(tries - 1), 250); return; }
         game.leg = 1; resetCar(FOREST_STARTS[onForest] * FOREST_ROUTE.length); game.jumped = true;
       };
-      jump(120);
+      jump(240);
     }
     else if (at && game.kmTotal) {
       // past the gate by name (?at=gate, pookode, vythiri, chundale, kalpetta: lib/checkposts' road), or any km up to
@@ -467,6 +478,13 @@ export default function DriveHud() {
       if (playMode === "open") void joinRoom(name, new URLSearchParams(location.search).get("room"), getChoice());
       else if (net.status !== "off") leaveRoom(true);
     }
+  };
+  /** Start on the title screen: the map of places to drive from. Straight to the drive with a ?at= link (testing,
+   *  the daily filming) or to the room lobby when playing with friends. */
+  const openMap = () => {
+    if (mapOpenRef.current) return;
+    if (new URLSearchParams(location.search).get("at") || (net.enabled && playMode === "friends")) { start(); return; }
+    setMapOpen(true); mark("map");
   };
   // an invite: this room's link, through the share sheet or copied
   const invite = async () => {
@@ -607,6 +625,10 @@ export default function DriveHud() {
 
       </div>
 
+      {screen === "start" && !watchAt && mapOpen && (
+        <MapScreen modes={net.enabled} mode={playMode} onMode={choosePlayMode} onClose={() => setMapOpen(false)}
+          onDrive={(at, id, fireworks) => { setMapOpen(false); mark(`map-${id}`); setChristmas(id === "christmas", fireworks); start(at); }} />
+      )}
       {watchAt && screen !== "start" && <WatchBar />}
       {screen === "start" && watchAt && (
         <StartScreen compact
@@ -621,7 +643,7 @@ export default function DriveHud() {
         <StartScreen compact
           title={<>Drive to <br /><em>Wayanad.</em></>}
           startLabel={!net.enabled || playMode === "solo" ? "Start drive" : playMode === "open" ? "Drive with everyone" : inviteCode ? `Join room ${showCode(inviteCode)}` : "Play with friends"}
-          onStart={start} waitFor={firstProgress} presentedBy={PRESENTED_BY} footer={<div className={supportStyles.foot}><StickerButton /><BoardButton /><SupportButton /><SafetyLinks /></div>}
+          onStart={openMap} waitFor={firstProgress} presentedBy={PRESENTED_BY} footer={<div className={supportStyles.foot}><StickerButton /><BoardButton /><SupportButton /><SafetyLinks /></div>}
           beforeStart={<>
             {net.enabled && (
               <div className={panelStyles.nameField} data-big>

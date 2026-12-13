@@ -107,6 +107,17 @@ export function mergeByMaterial(scene: Group) {
 
 /* ---- destination boards (scripts/bake-boards.mjs) ---- */
 export type BoardText = "ml" | "en" | "both";
+/** Where a bus is going (scripts/bake-boards.mjs bakes each): Kozhikode down the churam, Kalpetta, Bathery, Mysuru and
+ * Bengaluru up it and on over the border. */
+export type BoardPlace = "kozhikode" | "bathery" | "kalpetta" | "mysuru" | "bengaluru";
+/** A bus's destination by the road it's on (0 the churam from Adivaram, 1 the forest road from Bathery to the border)
+ * and its way along it (+1 the way you drive: up the churam, out toward Karnataka), varied by its number. A bus coming
+ * down the churam is going to Kozhikode; one going up shows where it's headed, not where it came from. */
+export function boardPlace(leg: 0 | 1, direction: number, id: number, privateBus: boolean): BoardPlace {
+  const pick = <T,>(a: T[]) => a[Math.floor(id / 2) % a.length];
+  if (leg === 0) return direction > 0 ? (privateBus ? pick<BoardPlace>(["kalpetta", "bathery"]) : pick<BoardPlace>(["kalpetta", "bathery", "mysuru"])) : "kozhikode";
+  return direction > 0 ? pick<BoardPlace>(privateBus ? ["mysuru"] : ["mysuru", "bengaluru"]) : pick<BoardPlace>(privateBus ? ["bathery"] : ["kozhikode", "bathery"]);
+}
 /** Where each bus carries its front route board, as shares of its size (box: x ±width/2, y 0…height, front at +length/2),
  * and its style: state transport has an amber LED board, private buses a painted one. */
 const BOARDS: Record<string, { style: "led" | "painted"; y: number; w: number; h: number }> = {
@@ -122,8 +133,8 @@ const boardGeometry = new PlaneGeometry(1, 1);
  * sits just proud of it, tilted with it. `body` is the bus as placed in the same frame. LED boards glow: the caller
  * may raise `material.emissiveIntensity` in mist and rain. */
 const ray = new Raycaster(), fronts = new Map<string, { z: number; normal: Vector3 }>();
-export function destinationBoard(name: string, text: BoardText, size: { length: number; width: number; height: number }, body: Object3D) {
-  const b = BOARDS[name], key = `${b.style}-${text}`, y = size.height * b.y;
+export function destinationBoard(name: string, text: BoardText, size: { length: number; width: number; height: number }, body: Object3D, place: BoardPlace = "kozhikode") {
+  const b = BOARDS[name], key = place === "kozhikode" ? `${b.style}-${text}` : `${b.style}-${place}-${text}`, y = size.height * b.y;
   if (!boardMaps.has(key)) {
     const map = new TextureLoader().load(`/models/traffic/boards/${key}.webp`);
     map.colorSpace = SRGBColorSpace; map.anisotropy = 4;

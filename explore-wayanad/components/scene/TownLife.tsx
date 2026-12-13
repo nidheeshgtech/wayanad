@@ -3,12 +3,12 @@ import { useEffect, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import {
   AdditiveBlending, Box3, BoxGeometry, CanvasTexture, CatmullRomCurve3, Color, ConeGeometry, CylinderGeometry, DoubleSide, Group, Mesh,
-  BufferGeometry, MeshBasicMaterial, MeshStandardMaterial, PlaneGeometry, SRGBColorSpace, SphereGeometry, Vector3, type Material,
+  BufferGeometry, MeshBasicMaterial, MeshStandardMaterial, PlaneGeometry, SRGBColorSpace, SphereGeometry, Vector3, type Material, type Object3D,
 } from "three";
 import { SECTION, height } from "@/lib/terrain";
 import { BAY, MARKET, STATION_ICON, centreOf, frameAt, stationsOn, stepTown, town, type Centre, type Station } from "@/lib/townLife";
 import { STREET, legRoad, roadOf, street as onSt, streets } from "@/lib/streets";
-import { game } from "@/lib/game";
+import { CAR, game } from "@/lib/game";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { NEON, setLights } from "@/lib/neon";
 import { duskness, nightness } from "@/lib/theme";
@@ -17,8 +17,10 @@ import { VEHICLES } from "@/lib/traffic";
 import { personHeight, type PersonId } from "@/data/drivers";
 import { loadCast, makeActor, settleHands, type Actor, type Move } from "@/lib/people";
 import { whenReady } from "@/lib/loading";
+import { addRings } from "@/lib/solids";
 import { quality } from "@/lib/quality";
 import { bake } from "./stopKit";
+import { xmasStall } from "./christmasKit";
 
 /* Life in the towns (lib/townLife): the petrol pumps, the car wash and the paint garage you pull into; Kalpetta's bus
  * stand with buses parked in its bays and people waiting, the shelter across the road, the pedestrian crossing with its
@@ -276,8 +278,17 @@ function signalHead() {
 
 type Spot = { id: PersonId; pos: Vector3; yaw: number; move: Move; cross?: { a: Vector3; b: Vector3; delay: number }; small?: boolean; night?: boolean };
 const NEAR = { load: 70, show: 32, move: 24 };
+/** Out of your way: someone standing where your car is coming (the pump's attendant as you pull into the bay, the
+ * people at the stand as you drive off the road) walks aside, to `room` units clear of it, and waits there facing it
+ * till it's gone, then back to what they were doing; driven at faster than they can step, they're clear of it at once
+ * (`skin`), never inside it. You on foot: they keep `foot` from you. Units of 10 m, walking `pace` units/s. */
+const DODGE = { room: 0.07, skin: 0.035, foot: 0.06, pace: 0.16 };
 
-export default function TownLife({ curve, small }: { curve: CatmullRomCurve3; small: boolean }) {
+/** Christmas Night's market (lib/christmas): stalls along Bathery's Market Road (street coordinates), gold lights over it. */
+const XMAS_MARKET = { street: "bathery", from: 4, to: 18 };
+
+/** `xmas`: Christmas Night is on (lib/christmas): Bathery's Market Road becomes the Christmas market. */
+export default function TownLife({ curve, small, xmas = false }: { curve: CatmullRomCurve3; small: boolean; xmas?: boolean }) {
   const built = useMemo(() => {
     const root = new Group(); root.name = "town-life";
     const lights: { x: number; y: number; z: number; color: Color; power: number }[] = [];
@@ -325,7 +336,7 @@ export default function TownLife({ curve, small }: { curve: CatmullRomCurve3; sm
     for (const x of [-0.25, 0.0, 0.25]) parked.push({ kind: "auto-real", pos: local(autos, x, 0.004, 0.25), yaw: autos.rotation.y + Math.PI + 0.5 });
     slab(autos, 0.9, 0.5, 0, 0x5f5c57); autos.children.forEach((c) => c.updateMatrixWorld(true)); root.add(autos);
     spots.push({ id: "auto", pos: local(autos, 0.38, 0.006, 0.18), yaw: autos.rotation.y + Math.PI, move: "talk" });
-    spots.push({ id: "auto", pos: local(autos, -0.4, 0.006, 0.22), yaw: autos.rotation.y + Math.PI + 0.6, move: "drink" });
+    spots.push({ id: "auto", pos: local(autos, -0.4, 0.006, 0.22), yaw: autos.rotation.y + Math.PI + 0.6, move: "phone" });
     const pod = new Group(); put(pod, K.police.s, -1, SECTION.half + 0.12); pod.add(bake(podium())); root.add(pod); pod.updateMatrixWorld(true);
     spots.push({ id: "guard", pos: local(pod, 0, 0.04, 0), yaw: pod.rotation.y + Math.PI + 0.6, move: "talk", small: true });
     K.carts.forEach((c, i) => {
@@ -365,6 +376,7 @@ export default function TownLife({ curve, small }: { curve: CatmullRomCurve3; sm
       let k = 0;
       for (let s = 6; s < st.length - 6; s += 4.2, k++) {
         if (st.id === MARKET.street && s > MARKET.from - 1.5 && s < MARKET.to + 1.5) continue; // (the market's own, below)
+        if (xmas && st.id === XMAS_MARKET.street && s > XMAS_MARKET.from - 1.5 && s < XMAS_MARKET.to + 1.5) continue; // (Christmas's, below)
         const t = s / st.length, p = st.curve.getPointAt(t), tan = st.curve.getTangentAt(t).setY(0).normalize(), side = k % 2 ? 1 : -1;
         const left = new Vector3(tan.z, 0, -tan.x), at = p.clone().addScaledVector(left, side * (STREET.path - 0.02)); at.y = p.y - 0.588 + 0.016;
         const [id, move] = ppl[k % ppl.length];
@@ -422,8 +434,55 @@ export default function TownLife({ curve, small }: { curve: CatmullRomCurve3; sm
       mk.position.set(at.x, f.y - 0.016 + 0.005, at.z); mk.rotation.y = Math.atan2(f.left.x, f.left.z) + Math.PI / 2; root.add(mk);
       stallBay = m;
     }
+    // Christmas Night: the Christmas market on Bathery's Market Road (components/scene/christmasKit), its sellers and
+    // shoppers; lit after dark like Kalpetta's
+    const xst = xmas ? streets(curve).find((st) => st.id === XMAS_MARKET.street) : undefined;
+    if (xst) {
+      const xm = new Group(); xm.name = "christmas-market"; market.add(xm);
+      const frame = (s: number) => { const t = Math.min(1, s / xst.length), p = xst.curve.getPointAt(t), tan = xst.curve.getTangentAt(t).setY(0).normalize(); return { p, tan, left: new Vector3(tan.z, 0, -tan.x), y: p.y - 0.588 + 0.016 }; };
+      const bulbs: BufferGeometry[] = [], gold = 0xffc861;
+      const sellers: PersonId[] = ["uncle", "granny", "mum", "lungi", "mechanic"], buyers: [PersonId, Move][] = [["collegegirl", "chat"], ["dad", "gaze"], ["kurti", "phone"], ["student", "talk"], ["saree", "chat"], ["collegeboy", "drink"]];
+      let n = 0;
+      for (const side of [1, -1] as const) for (let s = XMAS_MARKET.from; s <= XMAS_MARKET.to; s += 2.4, n++) {
+        const f = frame(s), out = f.left.clone().multiplyScalar(side), at = f.p.clone().addScaledVector(out, STREET.half + 0.1);
+        const made = xmasStall(n), h = new Group(); h.position.set(at.x, f.y, at.z); h.rotation.y = Math.atan2(out.x, out.z); xm.add(h); h.updateMatrixWorld(true);
+        h.add(bake(made.g)); h.updateMatrixWorld(true);
+        for (const b of made.bulbs) { const w = b.clone().applyMatrix4(h.matrixWorld); bulbs.push(new SphereGeometry(0.0035, 5, 3).translate(w.x, w.y, w.z)); }
+        const lw = local(h, 0, 0.21, -0.06); lights.push({ x: lw.x, y: lw.y, z: lw.z, color: new Color(gold), power: 0 });
+        spots.push({ id: sellers[n % sellers.length], pos: local(h, 0, 0, 0.09), yaw: h.rotation.y + Math.PI, move: "idle", small: n % 3 === 0, night: true });
+        if (n % 2 === 0) { const [id, move] = buyers[n % buyers.length]; spots.push({ id, pos: local(h, 0.05, 0, -0.11), yaw: h.rotation.y, move, small: false, night: true }); }
+      }
+      // (the lights strung over the street and its star lanterns: components/scene/ChristmasBathery)
+      if (bulbs.length) xm.add(new Mesh(mergeGeometries(bulbs), M(0x222222, { glow: gold })));
+    }
+    if (process.env.NODE_ENV !== "production") ((globalThis as { __townParked?: Record<string, unknown> }).__townParked ??= {})[road] = parked.map((p) => {
+      // (dev: where along and across the road it is, for tests)
+      let bs = 0, bd = Infinity; const q = new Vector3(), tn = new Vector3();
+      for (let i = 0; i <= 4000; i++) { curve.getPointAt(i / 4000, q); const d = (q.x - p.pos.x) ** 2 + (q.z - p.pos.z) ** 2; if (d < bd) { bd = d; bs = i / 4000; } }
+      curve.getPointAt(bs, q); curve.getTangentAt(bs, tn).setY(0).normalize();
+      return { kind: p.kind, x: p.pos.x, z: p.pos.z, yaw: p.yaw, s: bs * L, lat: (p.pos.x - q.x) * tn.z - (p.pos.z - q.z) * tn.x };
+    });
+    // nobody stands inside a parked bus or auto (a spot set by hand beside one can land in its nose, turned as it's
+    // parked): moved out to just clear of its body, the shortest way
+    for (const sp of spots) if (!sp.cross) for (const p of parked) {
+      const spec = VEHICLES.find((v) => v.name === p.kind); if (!spec) continue;
+      const fx = Math.sin(p.yaw), fz = Math.cos(p.yaw), dx = sp.pos.x - p.pos.x, dz = sp.pos.z - p.pos.z;
+      let u = dx * fx + dz * fz, w = dx * fz - dz * fx;
+      const hl = spec.length / 2 + 0.035, hw = spec.width / 2 + 0.035, pu = hl - Math.abs(u), pw = hw - Math.abs(w);
+      if (pu <= 0 || pw <= 0) continue;
+      if (pw < pu) w = Math.sign(w || 1) * hw; else u = Math.sign(u || 1) * hl;
+      sp.pos.x = p.pos.x + u * fx + w * fz; sp.pos.z = p.pos.z + u * fz - w * fx;
+      if (process.env.NODE_ENV !== "production") console.info("[town] moved out of a parked " + p.kind + ": " + sp.id);
+    }
+    // the parked buses and autos are solid: you walk round them (components/drive/OnFoot) and can't drive through them
+    // off the road (lib/offroad) — their footprints, a little inside the body (lib/solids)
+    addRings(curve, parked.flatMap((p) => {
+      const spec = VEHICLES.find((v) => v.name === p.kind); if (!spec) return [];
+      const hw = spec.width * 0.45, hl = spec.length * 0.47, fx = Math.sin(p.yaw), fz = Math.cos(p.yaw), rx = fz, rz = -fx;
+      return [[[1, 1], [1, -1], [-1, -1], [-1, 1]].map(([a, b]) => ({ x: p.pos.x + fx * hl * a + rx * hw * b, z: p.pos.z + fz * hl * a + rz * hw * b }))];
+    }));
     return { root, lights, heads, bays, spots, parked, market, stallBay, road };
-  }, [curve]);
+  }, [curve, xmas]);
 
   useEffect(() => { const key = `town-life-${built.road}`; setLights(key, built.lights); return () => setLights(key, []); }, [built]);
 
@@ -447,6 +506,7 @@ export default function TownLife({ curve, small }: { curve: CatmullRomCurve3; sm
   }, [built]);
 
   // the people (as StopCrowds: real people, loaded as you come near, made one a frame)
+  const dodge = useRef({ car: null as Object3D | null, at: new Map<Spot, { x: number; z: number }>() });
   const crowd = useRef({ round: 0, last: "green" as string, group: new Group(), ready: new Map<string, Awaited<ReturnType<typeof loadCast>>>(), asked: new Set<string>(), go: false, actors: new Map<Spot, Actor>(), was: new Map<Spot, Move>() });
   useEffect(() => {
     const S = crowd.current; S.group.name = "town-crowd"; let gone = false;
@@ -454,7 +514,7 @@ export default function TownLife({ curve, small }: { curve: CatmullRomCurve3; sm
     return () => { gone = true; for (const a of S.actors.values()) a.mixer.stopAllAction(); S.actors.clear(); S.group.clear(); };
   }, [built]);
 
-  useFrame(({ camera, clock }, dt) => {
+  useFrame(({ camera, clock, scene }, dt) => {
     if (built.road === legRoad()) stepTown(dt); // (once a frame: the TownLife on the road you're driving)
     // the signal
     const light = town.light, blink = clock.elapsedTime % 1 < 0.5;
@@ -475,6 +535,26 @@ export default function TownLife({ curve, small }: { curve: CatmullRomCurve3; sm
     const redT = town.t - 19; // (CYCLE: 16 s green, 3 amber, then red)
     if (light === "red" && S.last !== "red") S.round++;
     S.last = light;
+    // your car (its middle and its axes on the ground) and you on foot, for keeping out of the way (DODGE)
+    const D = dodge.current, here = game.started && built.road === legRoad();
+    if (here && !D.car?.parent) D.car = scene.getObjectByName("player-car") ?? null;
+    const m = here && D.car?.visible ? (D.car.updateMatrixWorld(), D.car.matrixWorld.elements) : null;
+    const cx = m ? m[12] : 0, cz = m ? m[14] : 0, xl = m ? Math.hypot(m[0], m[2]) || 1 : 1, zl = m ? Math.hypot(m[8], m[10]) || 1 : 1;
+    const ax = m ? m[0] / xl : 1, az = m ? m[2] / xl : 0, fx = m ? m[8] / zl : 0, fz = m ? m[10] / zl : 1;
+    /** (x, z) put `gap` clear of the car's box, by the shortest way out; null if it's clear already. */
+    const outOfCar = (x: number, z: number, gap: number) => {
+      if (!m) return null;
+      let lx = (x - cx) * ax + (z - cz) * az, lz = (x - cx) * fx + (z - cz) * fz;
+      const px = CAR.halfW + gap - Math.abs(lx), pz = CAR.halfL + gap - Math.abs(lz);
+      if (px <= 0 || pz <= 0) return null;
+      if (px < pz) lx = Math.sign(lx || 1) * (CAR.halfW + gap); else lz = Math.sign(lz || 1) * (CAR.halfL + gap);
+      return { x: cx + lx * ax + lz * fx, z: cz + lx * az + lz * fz };
+    };
+    const outOfFoot = (x: number, z: number, gap: number) => {
+      if (!here || !game.foot.on) return null;
+      const dx = x - game.foot.x, dz = z - game.foot.z, d = Math.hypot(dx, dz);
+      return d >= gap ? null : { x: game.foot.x + (dx / (d || 1)) * gap, z: game.foot.z + (dz / (d || 1)) * gap };
+    };
     for (const sp of built.spots) {
       const d = sp.pos.distanceTo(camera.position);
       const key = `${sp.id}:lo`;
@@ -504,7 +584,27 @@ export default function TownLife({ curve, small }: { curve: CatmullRomCurve3; sm
         const act = a.play(move, 0.25); S.was.set(sp, move);
         if (act && moving) act.timeScale = Math.min(1.8, from.distanceTo(to) / (9 - 2.2) / a.pace("walk")); else if (act) act.timeScale = 1;
       }
+      else if (wanted) {
+        // standing at their spot, or stepped aside out of your way (DODGE)
+        let P = D.at.get(sp); if (!P) { P = { x: sp.pos.x, z: sp.pos.z }; D.at.set(sp, P); }
+        const hit = outOfCar(P.x, P.z, DODGE.skin) ?? outOfFoot(P.x, P.z, DODGE.foot * 0.6);
+        if (hit) { P.x = hit.x; P.z = hit.z; }
+        const aside = outOfCar(sp.pos.x, sp.pos.z, DODGE.room) ?? outOfFoot(sp.pos.x, sp.pos.z, DODGE.foot), to = aside ?? sp.pos;
+        const dx = to.x - P.x, dz = to.z - P.z, gap = Math.hypot(dx, dz), moving = gap > 0.006;
+        if (moving) { const k = Math.min(1, (DODGE.pace * dt) / gap); P.x += dx * k; P.z += dz * k; }
+        a.root.position.set(P.x, sp.pos.y, P.z);
+        // walking: the way they're going; aside: facing the car (or you); back home: as they were
+        const face = moving ? Math.atan2(dx, dz) : aside ? (game.foot.on ? Math.atan2(game.foot.x - P.x, game.foot.z - P.z) : Math.atan2(cx - P.x, cz - P.z)) : sp.yaw;
+        a.root.rotation.y += Math.atan2(Math.sin(face - a.root.rotation.y), Math.cos(face - a.root.rotation.y)) * Math.min(1, dt * 6);
+        const move: Move = moving ? "walk" : aside ? "idle" : sp.move;
+        if (S.was.get(sp) !== move) { const act = a.play(move, 0.25); if (act) act.timeScale = moving ? DODGE.pace / a.pace("walk") : 1; S.was.set(sp, move); }
+      }
       if (wanted && d < NEAR.move) { a.mixer.update(dt); settleHands(a); }
+    }
+    if (process.env.NODE_ENV !== "production" && m) {
+      // (dev: how close anyone shown came to your car's box, units; below 0 is inside it)
+      let worst = 9; for (const [sp, a] of S.actors) if (a.root.visible && !sp.cross) { const x = a.root.position.x - cx, z = a.root.position.z - cz; worst = Math.min(worst, Math.max(Math.abs(x * ax + z * az) - CAR.halfW, Math.abs(x * fx + z * fz) - CAR.halfL)); }
+      (globalThis as { __townDodge?: unknown }).__townDodge = { road: built.road, worst };
     }
   });
   return <><primitive object={built.root} /><primitive object={crowd.current.group} /></>;

@@ -12,7 +12,13 @@ const G = 0.981; // gravity, units/s²
 
 /** `room`: extra width past the edge on one side (+1 the road's left) at s, where the road opens onto something you
  * can drive into (lib/streets: a side street's mouth; lib/townLife: a petrol pump's forecourt). */
-export type RoadInfo = { curve: CatmullRomCurve3; length: number; widen: (t: number) => number; room?: (s: number, side: number) => number };
+/** `open`: how much further still (units) the ground lets you go off the road there on that side — open country beside
+ * the forest road and the plateau, not the churam's barrier posts and drops; `blocked`: something solid (a trunk, a
+ * boulder, a wall, ground too steep) where the car would be at (s, lat), turned psi. */
+export type RoadInfo = { curve: CatmullRomCurve3; length: number; widen: (t: number) => number; room?: (s: number, side: number) => number;
+  open?: (s: number, side: number) => number; blocked?: (s: number, lat: number, psi: number) => boolean };
+/** Off the road on grass, mud and leaf litter: how much harder it drags (× speed) once a car-width past the shoulder. */
+export const ROUGH = 0.32;
 
 const ta = new Vector3(), tb = new Vector3(), pa = new Vector3(), pb = new Vector3();
 /** Signed curvature (1/units, + = bending left) and grade (rise/run) of the road at s. */
@@ -56,6 +62,7 @@ export function settle() { acc = 0; game.prev = { s: game.s, lat: game.lat, psi:
 export function stepCar(road: RoadInfo, dt: number) {
   const g = game, i = g.input;
   g.s = Math.min(road.length, Math.max(1.5, g.s));
+  const s0 = g.s, lat0 = g.lat, edge0 = laneLimit(road, g.s) + (road.room?.(g.s, Math.sign(g.lat)) ?? 0);
   // steering: keys and touch buttons are all-or-nothing, so the wheel winds toward them at a steady rate (full lock
   // in ~0.4 s, back to centre in ~0.3 s) and is then eased, so turning in and letting go are both gradual. Less lock
   // the faster you go, so it's calm at speed and sharp when slow — the hairpins at 30 km/h still take a good turn
@@ -74,6 +81,7 @@ export function stepCar(road: RoadInfo, dt: number) {
   if (i.brake > 0) a -= v0 > 0.02 ? CAR.brake * i.brake : CAR.accel * 0.5 * i.brake;
   a -= CAR.drag * v0 + Math.sign(v0) * 0.012 + G * grade * 0.5;
   a -= 0.1 * v0 * offRoad(road, g.s, g.lat); // the loose gravel of the shoulder holds you back a little
+  a -= ROUGH * v0 * Math.min(1, Math.max(0, Math.abs(g.lat) - edge0) / CAR.halfW / 2); // and the rough ground past it more
   const top = g.boosting ? CAR.max * NITRO.top : Math.max(CAR.max, v0 - NITRO.fade * dt);
   g.speed = Math.max(-CAR.reverse, Math.min(top, v0 + a * dt));
   if (i.throttle === 0 && i.brake === 0 && Math.abs(g.speed) < 0.015) g.speed = 0;
@@ -99,8 +107,16 @@ export function stepCar(road: RoadInfo, dt: number) {
   g.wheel += (v * dt) / 0.033; // 33 cm tyre radius
   g.odometer += Math.abs(ds); if (Math.abs(v) > 0.01) g.clock += dt;
   // the edge: barrier posts and the bank. Scrape along it: pushed back in, heading straightened, speed scrubbed
-  const lim = laneLimit(road, g.s) + (road.room?.(g.s, Math.sign(g.lat)) ?? 0);
+  const lim = laneLimit(road, g.s) + (road.room?.(g.s, Math.sign(g.lat)) ?? 0) + (road.open?.(g.s, Math.sign(g.lat)) ?? 0);
   let hit = 0;
+  // off the road: a tree, a boulder, a wall or a bank too steep in the way — stopped against it, back where it was
+  // (already up against one — a tree grown in after you parked: let it drive out)
+  if (road.blocked && Math.abs(g.lat) > SECTION.half && road.blocked(g.s, g.lat, g.psi) && !road.blocked(s0, lat0, g.psi)) {
+    hit = Math.min(1, Math.abs(v) * 1.2 + 0.05);
+    g.s = s0; g.lat = lat0;
+    g.speed = -g.speed * 0.12; // (a small bounce back off it)
+    g.psi *= 0.85;
+  }
   if (Math.abs(g.lat) > lim) {
     hit = Math.min(1, Math.abs(v) * (Math.abs(Math.sin(g.psi)) + 0.15));
     g.lat = Math.sign(g.lat) * lim;
