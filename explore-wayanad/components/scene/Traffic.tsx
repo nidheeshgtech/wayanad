@@ -327,7 +327,7 @@ export default function Traffic({ curve, small, leg = 0 }: { curve: CatmullRomCu
       const driven = game.active ? tickChase(live, length, (d) => bendAtDistance(curve, d), (v) => vehicleLat(v, widen, length), Math.min(dt, .1)) : NO_CHASE;
       if (!trafficControl.paused && !game.paused) frameTimed('traffic-sim', () => advanceTraffic(live, curve, dt * trafficControl.rate, leg === 0 ? Math.min(2.2, weather.rain + churamJam() * 2) : weather.rain, zones, onRoad ? game.s : undefined, blocks, driven, widen));
       // stuck behind you a while: the queue lets you know (one horn at a time, the nearest first, now and then)
-      if (onRoad && !game.paused) queueHorns(live, Math.min(dt, .1));
+      if (onRoad && game.started && !game.paused) queueHorns(live, Math.min(dt, .1)); // (not on the title screen: your car waits there and the queue behind it used to honk every few seconds)
       if (onRoad && !game.paused) frameTimed('traffic-player', () => { const horn = honking(); Object.assign(trafficControl, { horn }, interactWithPlayer(driven.size ? live.filter(v => !driven.has(v.id)) : live, curve, widen, zones, player, Math.min(dt, .1), horn, fitsAtEdge)); });
     }
     const viewer = game.active || leg === 1 ? undefined : act === 'churam' ? driveT(progress) * length : act === 'kalpetta' ? driveT2(progress) * length : undefined;
