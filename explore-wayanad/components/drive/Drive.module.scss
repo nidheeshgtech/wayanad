@@ -270,6 +270,8 @@
   > small { margin: 2px 14px 0; font: 500 11px/1.2 var(--font-sans), sans-serif; color: var(--dim);
     &::before { content: "▾ "; color: var(--line); }
     &:empty { display: none; } } }
+// rupees earned (JobHud's wallet, top 66px under the score) showing: the race panel goes below it, not over it
+:global(body:has([aria-label="Rupees earned"][data-on])) .race { top: 100px; }
 @keyframes raceUp { from { background-color: rgba(217, 164, 65, .75); } to { background-color: transparent; } }
 .raceLine { display: none; }
 @media (pointer: coarse) {

@@ -140,8 +140,7 @@ const COMPASS = ["north", "north-east", "east", "south-east", "south", "south-we
 const toward = (b: number) => COMPASS[Math.round(b / 45) % 8];
 export function skyNote() {
   if (skyNow.iss && skyNow.iss.elev > 8) return `🛰 Live: the space station is crossing the Wayanad sky now · look ${toward(skyNow.iss.bearing)}, ${Math.round(skyNow.iss.elev)}° up`;
-  const p = skyNow.plane;
-  if (p && p.km < 30) return `✈ Live: real flight ${p.name} above you · ${(Math.round(p.alt / 100) * 100).toLocaleString("en-IN")} m up, to the ${toward(p.bearing)}`;
+  // (no line for a flight overhead: at 10 km up it can't be picked out in the sky, so the note only pointed at nothing)
   return "";
 }
 

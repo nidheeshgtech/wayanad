@@ -39,6 +39,7 @@ import WeatherDebug from "./WeatherDebug";
 import ValleyClouds from "./ValleyClouds";
 import Particles from "./Particles";
 import Pacer from "./Pacer";
+import GateChristmas from "./GateChristmas";
 import Sky from "./Sky";
 import Shafts from "./Shafts";
 import BendSigns from "./BendSigns";
@@ -215,6 +216,7 @@ function World({ small, weak, mode }: { small: boolean; weak: boolean; mode: "st
       <BendSigns curve={curve} />
       <Billboards curve={curve} />
       {mode === "drive" && <Festive curve={curve} />}
+      {mode === "drive" && <GateChristmas curve={curve} />}
       <Shafts curve={curve} count={small ? (weak ? 8 : 20) : 40} />
       </ShowIn>
       {forest && (
