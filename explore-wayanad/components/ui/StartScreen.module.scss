@@ -286,6 +286,8 @@
   &:focus-visible { outline: 2px solid #ffd34d; outline-offset: 4px; }
   &[aria-expanded="true"] { margin-bottom: 14px; } }
 .screen[data-compact] .panel:has(.keysToggle[aria-expanded="false"]) { align-self: end; padding-block: 16px; .apps { margin-top: 14px; } }
+// on a laptop the left column is taller than the window: the panel keeps to the window's bottom edge, its App Store link in view
+@media (min-width: 861px) and (pointer: fine) { .screen[data-compact] .panel:has(.keysToggle[aria-expanded="false"]) { position: sticky; bottom: 16px; } }
 
 // phones held upright: a tighter title screen — smaller labels, field and Start, every label left-aligned with its icon
 @media (max-width: 860px) and (orientation: portrait) {
