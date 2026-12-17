@@ -260,17 +260,21 @@
   }
 }
 
-// desktop: the apps are coming — a small strip under the controls, the Android and Apple marks in gold
-.appsSoon { display: grid; gap: 10px; margin-top: 16px; padding-top: 14px; border-top: 2px solid rgba(255, 204, 51, .5);
-  > b { display: flex; align-items: center; gap: 8px; font: 800 13px/1 var(--font-sans), sans-serif; letter-spacing: .08em; color: #ffd34d; text-transform: uppercase;
-    i { font-style: normal; padding: 3px 7px; font-size: 10px; letter-spacing: .1em; color: #1b1405; background: #ffcc33; } }
+// desktop: the phone apps — a small strip under the controls: the App Store link (gold, lifts on hover), Google Play still to come (dimmed)
+.apps { display: grid; gap: 10px; margin-top: 16px; padding-top: 14px; border-top: 2px solid rgba(255, 204, 51, .5);
+  > b { display: flex; align-items: center; gap: 8px; font: 800 13px/1 var(--font-sans), sans-serif; letter-spacing: .08em; color: #ffd34d; text-transform: uppercase; }
   > div { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-  span { @include bevel(10px, 10px); @include tone-teal; --lip-h: 0px; --shade: transparent; --gloss: .1; --glow-r: 5px;
-    display: flex; align-items: center; gap: 9px; padding: 9px 12px; color: #fff;
+  span, a { @include bevel(10px, 10px); @include tone-teal; --lip-h: 0px; --shade: transparent; --gloss: .1; --glow-r: 5px;
+    display: flex; align-items: center; gap: 9px; padding: 9px 12px; color: #fff; text-decoration: none;
     svg { flex: none; width: 24px; height: 24px; fill: #ffd34d; }
     small { display: grid; gap: 2px; font: 600 10px/1.1 var(--font-sans), sans-serif; color: #cfdcd6; letter-spacing: .04em;
       strong { font: 800 14px/1.1 var(--font-sans), sans-serif; color: #fff; letter-spacing: 0; } } }
+  span > * { opacity: .6; }
+  a { @include tone-glass; --lip-h: 0px; cursor: pointer; transition: transform .18s cubic-bezier(.2, .8, .3, 1.4);
+    &:hover { transform: translateY(-2px); --glow-r: 12px; }
+    &:focus-visible { outline: 2px solid #ffd34d; outline-offset: 3px; } }
   > p { margin: 0; padding: 0; font-size: 12px; color: #cfdcd6; } }
+@media (prefers-reduced-motion: reduce) { .apps a { transition: none; &:hover { transform: none; } } }
 
 // the controls folded: one row (Controls · Show keys) over the apps strip, the panel sitting low on the right
 .keysToggle { display: flex; align-items: center; justify-content: space-between; gap: 16px; width: 100%; padding: 0; border: 0; background: none; cursor: pointer; color: inherit; text-align: left;
@@ -281,7 +285,7 @@
   &:hover > span { background: rgba(47, 224, 207, .32); }
   &:focus-visible { outline: 2px solid #ffd34d; outline-offset: 4px; }
   &[aria-expanded="true"] { margin-bottom: 14px; } }
-.screen[data-compact] .panel:has(.keysToggle[aria-expanded="false"]) { align-self: end; padding-block: 16px; .appsSoon { margin-top: 14px; } }
+.screen[data-compact] .panel:has(.keysToggle[aria-expanded="false"]) { align-self: end; padding-block: 16px; .apps { margin-top: 14px; } }
 
 // phones held upright: a tighter title screen — smaller labels, field and Start, every label left-aligned with its icon
 @media (max-width: 860px) and (orientation: portrait) {
